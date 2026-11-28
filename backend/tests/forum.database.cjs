@@ -456,6 +456,7 @@ async function main() {
     await require('./forumReposts.cjs')({ db, forum, cube, other, staff });
     await require('./forumChatPins.cjs')({ db, chat, room, cube, other, adminActor });
     await require('./forumVisibility.cjs')({ db, forum, room, cube, other, staff, adminActor });
+    await require('./forumCommunication.cjs')({ db, forum, chat, cube, other, staff });
     await require('./forumMissionRooms.cjs')({ db, chat, cube, other, staff });
     await require('./forumReviewFixes.cjs')({ db, forum, chat, cube, other, staff });
     console.log('PASS: private room roles, API isolation, revocation races, cross-room isolation, history, pagination, safe identities and topic/reply liker lists.');
