@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:forum": "node --test tests/forum-preview.test.mjs",
+    "test:forum": "node --test tests/forum-preview.test.mjs tests/forum-voice.test.mjs",
     "test:nudge": "node --test tests/nudge-draft.test.mjs",
     "check:forum": "tsc -p tsconfig.forum.json"
   },

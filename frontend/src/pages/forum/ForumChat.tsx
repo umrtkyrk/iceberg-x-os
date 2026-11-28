@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { VoiceRecorder, VoicePlayback, isVoiceFile } from './ForumVoice';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { ArrowLeft, BarChart3, TrendingUp, Pin, Check, CheckCheck, Lock, Paperclip, Plus, Search, Send, Smile, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../utils/api';
@@ -163,7 +164,7 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
     return () => { current = false; window.clearInterval(timer); };
   }, [selected, userId, canPost]);
   const mutate = async (fn: () => Promise<void>) => {
-    if (pending.current || uploadingRef.current) return;
+    if (pending.current || uploadingRef.current || voiceActive) return;
     pending.current = true; setBusy(true); setError('');
     try { await fn(); refresh(); } catch (err) { setError(err instanceof Error ? err.message : 'The change could not be saved.'); }
     finally { pending.current = false; setBusy(false); }
@@ -178,8 +179,7 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
     else await api.post(`${roomPath}/messages`, { body, attachment_ids: attachments.map(file => file.id), reply_to_id: replyTo?.id });
     setAttachments([]); clearDraft(); if (editing && draftBeforeEdit.current) setBody(draftBeforeEdit.current); draftBeforeEdit.current = null; setMessagePage(1); setQuery(''); setSearchDraft('');
   }); };
-  const addFiles = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files || []); event.target.value = '';
+  const uploadFiles = async (files: File[]) => {
     if (uploadingRef.current || pending.current || !files.length) return;
     if (files.length + attachments.length > 5) { setError('Attach up to five files per message.'); return; }
     if (files.some(file => !file.size || file.size > FILE_MAX)) { setError('Each file must be non-empty and no larger than 10 MB.'); return; }
@@ -205,7 +205,8 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
   });
   const edit = (message: Message) => { if (attachments.length) { setError('Send or remove staged files before editing another message.'); return; } if (!editing) draftBeforeEdit.current = body; setEditing(message); setReplyTo(null); setBody(message.body); textarea.current?.focus(); };
   const memberName = (id: string) => detail?.members.find(person => person.id === id)?.name || 'Former member';
-  const locked = busy || uploading;
+  const [voiceActive, setVoiceActive] = useState(false);
+  const locked = busy || uploading || voiceActive;
   const canSend = canPost && !!detail?.can_send;
   const cancelCompose = () => { if (editing) { clearDraft(); setBody(draftBeforeEdit.current || ''); draftBeforeEdit.current = null; } else setReplyTo(null); };
   const errorBox = error && <p className="talk-chat-error" role="alert">{error}<button type="button" className="talk-pill" onClick={() => { setError(''); refresh(); }}>Dismiss</button></p>;
@@ -266,11 +267,17 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
                     {message.body && <p><MessageText text={message.body}/></p>}
                     {(() => { const link = forumLinkIn(message.body); return link && <TopicLinkPreview topicId={link.topic} replyId={link.reply}/>; })()}
                     {message.poll && <PollCard poll={message.poll} busy={locked} canVote={canPost} onVote={option_ids => void mutate(async () => { await api.put(`${roomPath}/messages/${message.id}/poll/vote`, { option_ids }); })}/>}
-                    {!!message.attachments.length && <ul className="talk-chat-files">{message.attachments.map(file => <li key={file.id}><button type="button" className="talk-chat-file" disabled={locked} onClick={() => download(file)}><Paperclip size={14}/> {file.original_name} <small>{fileSize(file.byte_size)} · Download</small></button></li>)}</ul>}
+                    {!!message.attachments.length && <ul className="talk-chat-files">{message.attachments.map(file => <li key={file.id}>{isVoiceFile(file.original_name) && <VoicePlayback path={`${roomPath}/files/${encodeURIComponent(file.id)}`} name={file.original_name}/>}<button type="button" className="talk-chat-file" disabled={locked} onClick={() => download(file)}><Paperclip size={14}/> {file.original_name} <small>{fileSize(file.byte_size)} · Download</small></button></li>)}</ul>}
                     {!!message.reactions.length && <div className="talk-chat-reactions">{[...new Set(message.reactions.map(row => row.emoji))].map(emoji => <button type="button" className="talk-pill" key={emoji} disabled={locked || !canPost} aria-pressed={message.reactions.some(row => row.user_id === userId && row.emoji === emoji)} title={message.reactions.filter(row => row.emoji === emoji).map(row => memberName(row.user_id)).join(', ')} onClick={() => reaction(message, emoji)}>{emoji} {message.reactions.filter(row => row.emoji === emoji).length}</button>)}</div>}
                   </>}
                   <div className="talk-room-bubble-foot">
                     {!message.deleted_at && canPost && <span className="talk-chat-message-actions">{canSend && <button type="button" disabled={locked} onClick={() => { setReplyTo(message); setEditing(null); textarea.current?.focus(); }}>Reply</button>}<button type="button" disabled={locked} aria-expanded={reacting === message.id} onClick={() => setReacting(reacting === message.id ? '' : message.id)}>React</button>{detail?.my_role === 'ADMIN' && <button type="button" disabled={locked} onClick={() => void mutate(async () => { await api.put(`${roomPath}/messages/${message.id}/pin`, { pinned: !message.pinned_at }); setPinIndex(0); })}>{message.pinned_at ? 'Unpin' : 'Pin'}</button>}{own && canSend && <>{!message.poll && <button type="button" disabled={locked} onClick={() => edit(message)}>Edit</button>}<button type="button" disabled={locked} onClick={() => setDeleting(message.id)}>Delete</button></>}</span>}
+                    {!message.deleted_at && <details className="talk-message-readers"><summary>Message info · {message.read_by.length} seen</summary>
+                      {(() => { const others = detail.members.filter(p => p.id !== message.author?.id); const present = others.filter(p => new Date(p.joined_at) <= new Date(message.created_at)); const sections = [
+                        ['Seen', present.filter(p => message.read_by.includes(p.id))], ['Not seen yet', present.filter(p => !message.read_by.includes(p.id))], ['Joined after this message', others.filter(p => new Date(p.joined_at) > new Date(message.created_at))]
+                      ] as const; return sections.map(([label, people]) => <div key={label}><strong>{label} ({people.length})</strong><ul>{people.map(p => <li key={p.id}>{p.name}{p.id === userId ? ' (you)' : ''}</li>)}</ul>{!people.length && <span>None</span>}</div>); })()}
+                      <small>Current group members only. Not seen does not mean undelivered.</small>
+                    </details>}
                     <time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString()}>{message.edited_at && !message.deleted_at ? 'edited · ' : ''}{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
                     {own && !message.deleted_at && <span className={`talk-room-ticks ${message.read_all ? 'is-seen' : ''}`} title={message.read_all ? 'Seen by everyone' : message.read_by.length ? `Seen by ${message.read_by.map(memberName).join(', ')}` : 'Sent'} aria-label={message.read_all ? 'Seen by everyone' : 'Not seen by everyone yet'}>{message.read_by.length ? <CheckCheck size={15}/> : <Check size={15}/>}</span>}
                   </div>
@@ -287,7 +294,8 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
           {notice && <p className="talk-update-notice" role="status">{notice}</p>}
           {canSend ? <form onSubmit={send} className="talk-chat-composer">
             {(replyTo || editing) && <div className="talk-chat-reply is-draft"><div><strong>{editing ? 'Editing your message' : `Replying to ${replyTo?.author?.name || 'Former member'}`}</strong><p>{(editing || replyTo)?.body.slice(0, 160) || 'Attachment'}</p></div><button type="button" className="talk-room-icon-btn" aria-label={`Cancel ${editing ? 'edit' : 'reply'}`} onClick={cancelCompose}><X size={16}/></button></div>}
-            {!!attachments.length && <ul className="talk-chat-files is-staged" aria-label="Files to send">{attachments.map(file => <li key={file.id}><span><Paperclip size={13}/> {file.original_name} · {fileSize(file.byte_size)}</span><button type="button" className="talk-room-icon-btn" disabled={locked} aria-label={`Remove ${file.original_name}`} onClick={() => void mutate(async () => { await api.delete(`${roomPath}/files/${file.id}`); setAttachments(old => old.filter(item => item.id !== file.id)); })}><X size={14}/></button></li>)}</ul>}
+            {!!attachments.length && <ul className="talk-chat-files is-staged" aria-label="Files to send">{attachments.map(file => <li key={file.id}>{isVoiceFile(file.original_name) && <VoicePlayback path={`${roomPath}/files/${encodeURIComponent(file.id)}`} name={file.original_name}/>}<span><Paperclip size={13}/> {file.original_name} · {fileSize(file.byte_size)}</span><button type="button" className="talk-room-icon-btn" disabled={locked} aria-label={`Remove ${file.original_name}`} onClick={() => void mutate(async () => { await api.delete(`${roomPath}/files/${file.id}`); setAttachments(old => old.filter(item => item.id !== file.id)); })}><X size={14}/></button></li>)}</ul>}
+            {!editing && !pollDraft && <VoiceRecorder key={selected} disabled={busy || uploading || attachments.length >= 5} onActive={setVoiceActive} onRecorded={file => uploadFiles([file])}/>}
             {pollDraft && <PollEditor idPrefix="room-poll" value={pollDraft} disabled={locked} onChange={setPollDraft} onRemove={() => setPollDraft(null)}/>}
             {emojiOpen && <div className="talk-chat-emoji" role="group" aria-label="Choose an emoji" onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setEmojiOpen(false); textarea.current?.focus(); } }}>{EMOJIS.map(([emoji, label]) => <button type="button" key={label} aria-label={`Insert ${label} emoji`} disabled={locked} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
             <div className="talk-room-composer-row">
@@ -296,12 +304,12 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
               <button type="button" className={`talk-room-icon-btn ${pollDraft ? 'is-on' : ''}`} disabled={locked || !!editing || attachments.length > 0} aria-label="Create a poll" aria-expanded={!!pollDraft} title="Poll" onClick={() => { setPollDraft(pollDraft ? null : emptyPoll()); setEmojiOpen(false); setUpdateOpen(false); }}><BarChart3 size={18}/></button>
               {isCube && <button type="button" className={`talk-room-icon-btn ${updateOpen ? 'is-on' : ''}`} disabled={locked || !!editing} aria-label="Post a mission update" aria-expanded={updateOpen} title="Mission update" onClick={() => { setUpdateOpen(!updateOpen); setPollDraft(null); setEmojiOpen(false); }}><TrendingUp size={18}/></button>}
               <label className="sr-only" htmlFor="room-message">Message</label>
-              {pollDraft ? <p className="talk-poll-ready" role="status">{pollProblem(pollDraft) || 'Poll ready to send'}</p> : <textarea id="room-message" ref={textarea} required={!attachments.length && !editing?.attachments.length} maxLength={5000} rows={1} value={body} disabled={locked} placeholder={uploading ? 'Uploading file…' : 'Write a message…'}
-                onChange={e => { setBody(e.target.value); lastTyped.current = Date.now(); }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (body.trim() || attachments.length) void send(e); } }}/>}
-              <button className="talk-room-send" disabled={locked || (pollDraft ? !!pollProblem(pollDraft) : (!body.trim() && !attachments.length && !editing?.attachments.length))} aria-label={editing ? 'Save changes' : pollDraft ? 'Send poll' : 'Send message'}>{editing ? <Check size={18}/> : <Send size={17}/>}</button>
+              {pollDraft ? <p className="talk-poll-ready" role="status">{pollProblem(pollDraft) || 'Poll ready to send'}</p> : <textarea id="room-message" ref={textarea} required={!attachments.length && !editing?.attachments.length} maxLength={5000} rows={1} value={body} readOnly={locked} aria-disabled={locked} placeholder={uploading ? 'Uploading file…' : 'Write a message…'}
+                onChange={e => { setBody(e.target.value); lastTyped.current = Date.now(); }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!locked && (body.trim() || attachments.length)) void send(e); } }}/>}
+              <button onMouseDown={e => e.preventDefault()} className="talk-room-send" disabled={locked || (pollDraft ? !!pollProblem(pollDraft) : (!body.trim() && !attachments.length && !editing?.attachments.length))} aria-label={editing ? 'Save changes' : pollDraft ? 'Send poll' : 'Send message'}>{editing ? <Check size={18}/> : <Send size={17}/>}</button>
             </div>
             {body.length > 4500 && <small className="talk-hint">{body.length}/5000</small>}
-            <input ref={fileInput} type="file" multiple hidden aria-label="Attach chat files" onChange={e => void addFiles(e)}/>
+            <input ref={fileInput} type="file" multiple hidden aria-label="Attach chat files" onChange={e => { const files = Array.from(e.target.files || []); e.target.value = ''; void uploadFiles(files); }}/>
           </form> : <p className="talk-room-readonly">{canPost ? 'Only group admins can send messages.' : 'This account has read-only access.'}</p>}
         </>}
       </article>

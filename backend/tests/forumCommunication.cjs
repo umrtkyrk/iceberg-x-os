@@ -1,0 +1,21 @@
+module.exports = async ({db,forum,chat,cube,other,staff}) => {
+  const assert=require('node:assert/strict');
+  const post=await forum.createForumTopic(cube,{title:'Vote notice regression',body:'QA',category_id:'help',poll:{question:'Anonymous notice test',options:['Secret A','Secret B'],hide_voters:true}});
+  const poll=await db.forumPoll.findUnique({where:{topic_id:post.id},include:{options:{orderBy:{position:'asc'}}}});
+  const notices=()=>db.notification.findMany({where:{user_id:cube.id,message:{contains:'Anonymous notice test'}}});
+  await forum.voteForumPoll(cube,post.id,{option_ids:[poll.options[0].id]});assert.equal((await notices()).length,0);
+  await forum.voteForumPoll(other,post.id,{option_ids:[poll.options[0].id]});assert.equal((await notices()).length,1);
+  const notice=(await notices())[0];assert.doesNotMatch(notice.message,/Secret A|Secret B/);
+  const voter=await db.user.findUnique({where:{id:other.id}});assert.ok(!notice.message.includes(voter.name));
+  assert.equal((await db.forumNotificationTarget.findUnique({where:{notification_id:notice.id}})).topic_id,post.id);
+  await forum.voteForumPoll(other,post.id,{option_ids:[poll.options[1].id]});assert.equal((await notices()).length,1);
+  await forum.voteForumPoll(other,post.id,{option_ids:[]});assert.equal((await notices()).length,1);
+  const room=await chat.createChatRoom(cube,{name:'Communication test',member_ids:[other.id]});
+  const msg=await chat.sendChatMessage(cube,room.id,{poll:{question:'Encrypted group notice',options:['One','Two'],hide_voters:true}});
+  const roomPoll=await db.forumPoll.findUnique({where:{message_id:msg.id},include:{options:true}});
+  await chat.voteChatPoll(other,room.id,msg.id,{option_ids:[roomPoll.options[0].id]});
+  assert.equal(await db.notification.count({where:{user_id:cube.id,message:{contains:'Encrypted group notice'}}}),1);
+  await assert.rejects(chat.chatMessages(staff,room.id,1),e=>e.status===404);
+  const messages=(await chat.chatMessages(cube,room.id,1)).messages;assert.ok(Array.isArray(messages[0].read_by));
+  console.log('PASS: poll author notices, self/option-change/withdrawal suppression, anonymous privacy, forum target and encrypted group poll notice.');
+};

@@ -970,3 +970,21 @@ html.dark .cube-forum .talk-room-chat .talk-chat-reply.is-draft { background: va
 .cube-forum .talk-post-card-stats svg:not(:first-child) { margin-left: 8px; }
 .cube-forum .talk-post-card.is-loading { height: 120px; background: var(--talk-hover); }
 .cube-forum .talk-post-card.is-gone { color: var(--talk-muted); font-size: 12px; font-style: italic; }
+
+/* Keep progression and signature badges aligned with wrapped author names. */
+.cube-forum .forum-stage, .cube-forum .forum-founding { flex: 0 0 auto; white-space: nowrap; align-self: center; }
+.cube-forum .forum-author-link { min-width: 0; max-width: 100%; }
+.cube-forum .forum-author-link strong { overflow-wrap: anywhere; min-width: 0; }
+.cube-forum .forum-showcase { flex: 0 0 auto; }
+.cube-forum .talk-post > .forum-signature-rare, .cube-forum .talk-post > .forum-signature-legendary { margin-left: 39px; max-width: calc(100% - 39px); }
+.cube-forum .forum-signature-rare, .cube-forum .forum-signature-legendary { vertical-align: middle; flex-wrap: wrap; row-gap: 4px; }
+.cube-forum .forum-signature-crest { white-space: nowrap; align-self: center; }
+.cube-forum .forum-signature-text { flex: 1 1 120px; }
+.cube-forum .talk-voice-recorder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--talk-muted); padding: 4px 8px; font-size: 12px; }
+.cube-forum .talk-voice-player { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cube-forum .talk-voice-player audio { width: 260px; max-width: 100%; }
+.cube-forum .talk-message-readers { flex-basis: 100%; max-width: 100%; color: var(--talk-muted); font-size: 11px; }
+.cube-forum .talk-message-readers summary { cursor: pointer; }
+.cube-forum .talk-message-readers[open] { padding: 8px; border: 1px solid var(--talk-line); border-radius: 8px; background: var(--talk-card); color: var(--talk-ink); }
+.cube-forum .talk-message-readers ul { margin: 4px 0 8px; padding-left: 16px; }
+.cube-forum .talk-room-bubble-foot { flex-wrap: wrap; }
