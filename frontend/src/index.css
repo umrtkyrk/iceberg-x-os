@@ -91,6 +91,16 @@ body {
 .workspace-icon-button { width: 2.5rem; padding: 0; flex-shrink: 0; }
 .workspace-header button:disabled { opacity: 0.5; cursor: wait; }
 .workspace-content { font-family: Manrope, Inter, system-ui, sans-serif; }
+/* iOS Safari zooms the page into any field whose text is under 16px and
+   leaves it zoomed. Touch screens get 16px fields; desktop keeps the design. */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  textarea,
+  select,
+  [contenteditable='true'] {
+    font-size: 16px !important;
+  }
+}
 .workspace-content :where(input, textarea, select):focus-visible {
   outline: 2px solid rgba(230, 0, 126, 0.35);
   outline-offset: 2px;
