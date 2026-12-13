@@ -130,14 +130,14 @@ export const AdminApplications: React.FC = () => {
       <div className="flex flex-col sm:flex-row justify-between gap-4 bg-white border border-gray-100 p-4 rounded-2xl shadow-subtle">
         
         {/* Status Tabs */}
-        <div className="flex bg-gray-50 border border-gray-100 p-1.5 rounded-xl self-start">
+        <div className="flex max-w-full overflow-x-auto bg-gray-50 border border-gray-100 p-1.5 rounded-xl self-start">
           {(['pending', 'approved', 'rejected'] as const).map((tab) => {
             const count = applications.filter(a => a.status === tab).length;
             return (
               <button
                 key={tab}
                 onClick={() => setStatusFilter(tab)}
-                className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 capitalize ${statusFilter === tab ? 'bg-white text-magenta shadow-sm border border-black/5' : 'text-gray-400 hover:text-gray-700'}`}
+                className={`shrink-0 whitespace-nowrap px-3 sm:px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 capitalize ${statusFilter === tab ? 'bg-white text-magenta shadow-sm border border-black/5' : 'text-gray-400 hover:text-gray-700'}`}
               >
                 <span>{tab}</span>
                 <span className={`px-1.5 py-0.5 text-[9px] rounded-full font-black ${statusFilter === tab ? 'bg-magenta/10 text-magenta' : 'bg-gray-200 text-gray-500'}`}>
