@@ -13,13 +13,17 @@ export const Login: React.FC = () => {
   const { login, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const from = (location.state as { from?: { pathname: string; search?: string; hash?: string } } | null)?.from;
+  const destination = from && /^\/(?![\/\\])/.test(from.pathname)
+    ? `${from.pathname}${from.search || ''}${from.hash || ''}`
+    : '/dashboard';
 
-  // If already logged in, redirect to home
+  // Preserve deep links from the route guard, including the room query string.
   React.useEffect(() => {
     if (user) {
-      navigate('/dashboard', { replace: true });
+      navigate(destination, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, destination]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,8 +39,7 @@ export const Login: React.FC = () => {
       const data = await api.post('/auth/login', { email, password });
       login(data.token, data.user);
       
-      const origin = (location.state as any)?.from?.pathname || '/dashboard';
-      navigate(origin, { replace: true });
+      navigate(destination, { replace: true });
     } catch (err: any) {
       setError(err.message || 'Login failed. Please check your credentials.');
     } finally {
@@ -50,9 +53,7 @@ export const Login: React.FC = () => {
         
         {/* Header */}
         <div className="text-center flex flex-col items-center gap-3">
-          <div className="w-20 h-20 rounded-[1.55rem] bg-white border border-gray-100 shadow-lg shadow-black/5 p-1.5">
-            <img src="/images/xicon.jpg" alt="Iceberg X" className="w-full h-full rounded-[1.25rem] object-cover" />
-          </div>
+          <img src="/images/brand/iceberg-x-icon.svg" alt="Iceberg X" className="w-20 h-20 rounded-[22%] shadow-lg shadow-black/15" />
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950">Iceberg X OS</h1>
             <p className="text-gray-400 text-[10px] font-bold tracking-wider uppercase mt-1">Programme operating layer</p>

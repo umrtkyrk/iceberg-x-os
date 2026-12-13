@@ -1,3 +1,5 @@
+import { reconcileMissionRooms, syncMissionRoom } from './forumMissionRoom.service';
+import { enqueueChatPush, forumPushEnabled } from './forumPush.service';
 import { Prisma } from '@prisma/client';
 import prisma from './prisma';
 import { badRequest, forbidden, notFound } from '../utils/http';
@@ -44,11 +46,16 @@ async function lockRoom(tx: Tx, id: string) {
   return room;
 }
 async function membership(tx: Tx, actor: ForumActor, id: string) {
-  const room = await lockRoom(tx, id);
+  let room = await lockRoom(tx, id);
+  if (room.mission_id) { await syncMissionRoom(tx, id); room = (await tx.forumChatRoom.findUnique({ where: { id } }))!; }
   const member = await tx.forumChatMember.findUnique({ where: { room_id_user_id: { room_id: id, user_id: actor.id } } });
   // Same response for absent and inaccessible ids, whatever the caller's portal role.
   if (!member) throw notFound('Chat room not found.');
   return { room, member };
+}
+// A mission owns its room's name and roster; they change only through the mission.
+function assertNotMissionRoom(room: { mission_id: string | null }) {
+  if (room.mission_id) throw forbidden('Mission room name and membership are managed from the mission.');
 }
 function assertGroupAdmin(member: { role: string }, action: string) {
   if (member.role !== 'ADMIN') throw forbidden(`Only group admins can ${action}.`);
@@ -83,10 +90,11 @@ export async function chatPeople(_actor: ForumActor, query: string, page: number
 
 /** The caller's rooms, newest activity first, with the last message like a chat list. */
 export async function listChatRooms(actor: ForumActor, page: number) {
+  await reconcileMissionRooms();
   const where = { members: { some: { user_id: actor.id } } };
   const [total, rooms] = await prisma.$transaction([prisma.forumChatRoom.count({ where }),
     prisma.forumChatRoom.findMany({ where, orderBy: [{ updated_at: 'desc' }, { id: 'asc' }], skip: (page - 1) * size, take: size,
-      select: { id: true, name: true, updated_at: true, _count: { select: { members: true } },
+      select: { id: true, name: true, mission_id: true, updated_at: true, _count: { select: { members: true } },
         members: { where: { user_id: actor.id }, select: { role: true } },
         messages: { orderBy: [{ created_at: 'desc' }, { id: 'desc' }], take: 1,
           select: { body: true, deleted_at: true, created_at: true, author: { select: { id: true, name: true } }, poll: { select: { question: true } }, _count: { select: { attachments: true } } } } } })]);
@@ -114,11 +122,29 @@ export async function createChatRoom(actor: ForumActor, input: Record<string, un
   });
 }
 
+/**
+ * Who a mission room is about: the mission's mentor and the active Cubes on its team. The room
+ * itself also holds every Admin and Mentor, so the header shows this instead of the full roster.
+ */
+async function missionTeam(tx: Tx, missionId: string) {
+  const [mission, assigned] = await Promise.all([
+    tx.mission.findUnique({ where: { id: missionId }, select: { mentor: { select: person } } }),
+    tx.missionTeamMember.findMany({
+      where: { team: { mission_id: missionId }, cube: { current_level: { notIn: ['Alumni', 'Former_Cube'] }, user: { role: 'CUBE' } } },
+      select: { role: true, cube: { select: { user: { select: person } } } },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+    }),
+  ]);
+  const cubes = new Map<string, (typeof assigned)[number]['cube']['user'] & { team_role: string }>();
+  for (const row of assigned) if (!cubes.has(row.cube.user.id)) cubes.set(row.cube.user.id, { ...row.cube.user, team_role: row.role });
+  return { mentor: mission?.mentor ?? null, cubes: [...cubes.values()] };
+}
+
 export async function chatRoomDetails(actor: ForumActor, id: string) {
   return prisma.$transaction(async tx => {
     const { room, member } = await membership(tx, actor, id);
     const [members, typing, tasks, links, pinned] = await Promise.all([
-      tx.forumChatMember.findMany({ where: { room_id: id }, select: { role: true, joined_at: true, user: { select: person } }, orderBy: [{ role: 'asc' }, { joined_at: 'asc' }] }),
+      tx.forumChatMember.findMany({ where: { room_id: id }, select: { role: true, joined_at: true, user: { select: person } }, orderBy: [{ role: 'asc' }, { joined_at: 'asc' }, { user_id: 'asc' }] }),
       tx.forumChatMember.findMany({ where: { room_id: id, user_id: { not: actor.id }, typing_until: { gt: new Date() } }, select: { user: { select: { id: true, name: true } } } }),
       tx.forumChatTask.findMany({ where: { room_id: id }, orderBy: [{ created_at: 'asc' }, { id: 'asc' }], select: taskSelect }),
       tx.forumChatLink.findMany({ where: { room_id: id }, orderBy: [{ created_at: 'asc' }, { id: 'asc' }], select: linkSelect }),
@@ -126,10 +152,12 @@ export async function chatRoomDetails(actor: ForumActor, id: string) {
         select: { id: true, body: true, created_at: true, author: { select: { id: true, name: true } }, poll: { select: { question: true } }, _count: { select: { attachments: true } } } }),
     ]);
     const admin = member.role === 'ADMIN';
+    const mission_team = room.mission_id ? await missionTeam(tx, room.mission_id) : null;
     return {
-      id: room.id, name: openText(id, room.name), description: openText(id, room.description) || '', created_at: room.created_at,
+      id: room.id, mission_id: room.mission_id, mission_team, name: openText(id, room.name), description: openText(id, room.description) || '', created_at: room.created_at,
       github_repo: roomRepos(id, room.github_repo)[0] || null, github_repos: roomRepos(id, room.github_repo), only_admins_edit: room.only_admins_edit, only_admins_send: room.only_admins_send,
-      my_role: member.role, can_edit_info: admin || !room.only_admins_edit, can_send: admin || !room.only_admins_send,
+      my_role: member.role, can_edit_info: !room.mission_id && (admin || !room.only_admins_edit), can_send: admin || !room.only_admins_send,
+      push_available: forumPushEnabled, push_muted: member.push_muted,
       members: members.map(row => ({ ...row.user, group_role: row.role, joined_at: row.joined_at })), typing: typing.map(row => row.user),
       tasks: tasks.map(task => ({ ...task, title: openText(id, task.title) })),
       links: links.map(link => ({ ...link, title: openText(id, link.title), url: openText(id, link.url) })),
@@ -138,11 +166,23 @@ export async function chatRoomDetails(actor: ForumActor, id: string) {
   });
 }
 
+export async function setChatPushMuted(actor: ForumActor, roomId: string, muted: unknown) {
+  if (typeof muted !== 'boolean') throw badRequest('Choose whether to mute this group.');
+  return withChatMember(actor, roomId, async tx => {
+    await tx.forumChatMember.update({
+      where: { room_id_user_id: { room_id: roomId, user_id: actor.id } },
+      data: { push_muted: muted },
+    });
+    return { muted };
+  });
+}
+
 /** Group info: name and description (admins, or everyone when allowed) and the two group settings (admins). */
 export async function updateChatRoom(actor: ForumActor, id: string, input: Record<string, unknown>) {
   await assertForumPosting(actor);
   return prisma.$transaction(async tx => {
     const { room, member } = await membership(tx, actor, id);
+    assertNotMissionRoom(room);
     const data: Prisma.ForumChatRoomUpdateInput = {};
     if (input.name !== undefined || input.description !== undefined) {
       if (room.only_admins_edit) assertGroupAdmin(member, 'edit the group info');
@@ -166,7 +206,8 @@ export async function addChatMembers(actor: ForumActor, id: string, input: Recor
   const ids = userIds(input.user_ids, MAX_MEMBERS);
   if (!ids.length) throw badRequest('Choose at least one person.');
   return prisma.$transaction(async tx => {
-    const { member } = await membership(tx, actor, id);
+    const { room, member } = await membership(tx, actor, id);
+    assertNotMissionRoom(room);
     assertGroupAdmin(member, 'add people');
     await validateMembers(tx, ids);
     const existing = new Set((await tx.forumChatMember.findMany({ where: { room_id: id }, select: { user_id: true } })).map(row => row.user_id));
@@ -181,7 +222,8 @@ export async function setChatMemberRole(actor: ForumActor, id: string, userId: s
   await assertForumPosting(actor);
   if (input.role !== 'ADMIN' && input.role !== 'MEMBER') throw badRequest('Choose admin or member.');
   return prisma.$transaction(async tx => {
-    const { member } = await membership(tx, actor, id);
+    const { room, member } = await membership(tx, actor, id);
+    assertNotMissionRoom(room);
     assertGroupAdmin(member, 'change admins');
     const target = await tx.forumChatMember.findUnique({ where: { room_id_user_id: { room_id: id, user_id: userId } } });
     if (!target) throw notFound('Member not found.');
@@ -201,7 +243,8 @@ async function keepAnAdmin(tx: Tx, id: string) {
 /** Removing someone (group admins) or leaving the group (anyone). The last person to leave deletes the group. */
 export async function removeChatMember(actor: ForumActor, id: string, userId: string) {
   const result = await prisma.$transaction(async tx => {
-    const { member } = await membership(tx, actor, id);
+    const { room, member } = await membership(tx, actor, id);
+    assertNotMissionRoom(room);
     if (userId !== actor.id) {
       await assertForumPosting(actor);
       assertGroupAdmin(member, 'remove people');
@@ -218,7 +261,8 @@ export async function removeChatMember(actor: ForumActor, id: string, userId: st
 
 export async function deleteChatRoom(actor: ForumActor, id: string) {
   const keys = await prisma.$transaction(async tx => {
-    const { member } = await membership(tx, actor, id);
+    const { room, member } = await membership(tx, actor, id);
+    assertNotMissionRoom(room);
     assertGroupAdmin(member, 'delete the group');
     return deleteRoomRows(tx, id);
   });
@@ -242,22 +286,36 @@ const messageSelect = { id: true, body: true, created_at: true, edited_at: true,
   reply_to: { select: { id: true, body: true, deleted_at: true, author: { select: { name: true } }, poll: { select: { question: true } } } },
   poll: { select: pollSelect } } satisfies Prisma.ForumChatMessageSelect;
 const SEARCH_WINDOW = 5000;
+const MESSAGE_PAGE_SIZE = 50;
 
-export async function chatMessages(actor: ForumActor, id: string, page: number, query = '') {
+export async function chatMessages(actor: ForumActor, id: string, page: number, query = '', targetId?: string) {
   return withChatMember(actor, id, async tx => {
+    let resolvedPage = page;
+    let targetFound: boolean | undefined;
+    if (targetId) {
+      const target = await tx.forumChatMessage.findUnique({
+        where: { id: targetId, room_id: id }, select: { created_at: true },
+      });
+      targetFound = !!target;
+      const newer = target ? await tx.forumChatMessage.count({ where: { room_id: id, OR: [
+        { created_at: { gt: target.created_at } },
+        { created_at: target.created_at, id: { gt: targetId } },
+      ] } }) : 0;
+      resolvedPage = Math.floor(newer / MESSAGE_PAGE_SIZE) + 1;
+    }
     let total: number, messages: Prisma.ForumChatMessageGetPayload<{ select: typeof messageSelect }>[];
-    if (query) {
+    if (query && !targetId) {
       // Bodies are encrypted, so search runs over the decrypted recent history instead of in SQL.
       const needle = query.toLocaleLowerCase('tr');
       const recent = await tx.forumChatMessage.findMany({ where: { room_id: id, deleted_at: null }, orderBy: [{ created_at: 'desc' }, { id: 'desc' }], take: SEARCH_WINDOW, select: { id: true, body: true, poll: { select: { question: true } } } });
       const hits = recent.filter(row => `${openText(id, row.body)}
 ${row.poll ? openText(id, row.poll.question) : ''}`.toLocaleLowerCase('tr').includes(needle)).map(row => row.id);
       total = hits.length;
-      const pageIds = hits.slice((page - 1) * 50, page * 50);
+      const pageIds = hits.slice((resolvedPage - 1) * MESSAGE_PAGE_SIZE, resolvedPage * MESSAGE_PAGE_SIZE);
       messages = await tx.forumChatMessage.findMany({ where: { id: { in: pageIds } }, orderBy: [{ created_at: 'desc' }, { id: 'desc' }], select: messageSelect });
     } else {
       total = await tx.forumChatMessage.count({ where: { room_id: id } });
-      messages = await tx.forumChatMessage.findMany({ where: { room_id: id }, orderBy: [{ created_at: 'desc' }, { id: 'desc' }], skip: (page - 1) * 50, take: 50, select: messageSelect });
+      messages = await tx.forumChatMessage.findMany({ where: { room_id: id }, orderBy: [{ created_at: 'desc' }, { id: 'desc' }], skip: (resolvedPage - 1) * MESSAGE_PAGE_SIZE, take: MESSAGE_PAGE_SIZE, select: messageSelect });
     }
     const readers = await tx.forumChatMember.findMany({ where: { room_id: id }, select: { user_id: true, read_at: true, read_message_id: true, joined_at: true } });
     const hasRead = (reader: typeof readers[number], message: { id: string; created_at: Date }) => !!reader.read_at && (reader.read_at > message.created_at
@@ -278,7 +336,7 @@ ${row.poll ? openText(id, row.poll.question) : ''}`.toLocaleLowerCase('tr').incl
         read_by: readBy,
         read_all: audience.length > 0 && audience.every(reader => hasRead(reader, message)),
       };
-    }), total, page, pageSize: 50 };
+    }), total, page: resolvedPage, pageSize: MESSAGE_PAGE_SIZE, target_found: targetFound };
   });
 }
 function messageBody(value: unknown, hasAttachments: boolean) {
@@ -301,6 +359,7 @@ export async function sendChatMessage(actor: ForumActor, id: string, input: Reco
     const message = await tx.forumChatMessage.create({ data: { room_id: id, author_id: actor.id, body: body ? sealText(id, body) : '', reply_to_id: replyId }, select: { id: true } });
     if (ids.length) await tx.forumChatAttachment.updateMany({ where: { id: { in: ids } }, data: { message_id: message.id } });
     if (poll) await createPoll(tx, { message_id: message.id }, poll, value => sealText(id, value));
+    await enqueueChatPush(tx, message.id);
     await tx.forumChatMember.update({ where: { room_id_user_id: { room_id: id, user_id: actor.id } }, data: { typing_until: null } });
     await tx.forumChatRoom.update({ where: { id }, data: { updated_at: new Date() } });
     return message;
@@ -371,6 +430,7 @@ export async function chatPresence(actor: ForumActor, roomId: string, input: Rec
 
 /** Aggregate only memberships belonging to the caller. */
 export async function chatUnread(actor: ForumActor) {
+  await reconcileMissionRooms();
   const rows = await prisma.$queryRaw<Array<{ room_id: string; unread: bigint }>>`
     SELECT member.room_id, count(*) AS unread
     FROM "ForumChatMember" member

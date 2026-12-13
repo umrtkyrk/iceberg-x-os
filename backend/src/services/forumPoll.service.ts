@@ -1,3 +1,4 @@
+import { openText } from './forumChatCrypto.service';
 import { Prisma } from '@prisma/client';
 import { badRequest } from '../utils/http';
 import { forumText } from './forumPolicy';
@@ -61,10 +62,20 @@ export async function castPollVote(tx: Tx, pollId: string, userId: string, input
   if (!Array.isArray(ids) || ids.length > POLL_MAX_OPTIONS || !ids.every(id => typeof id === 'string') || new Set(ids).size !== ids.length) throw badRequest('Choose poll options.');
   // One vote change per poll at a time, so parallel requests cannot leave two answers on a single-answer poll.
   await tx.$queryRaw`SELECT id FROM "ForumPoll" WHERE id = ${pollId} FOR UPDATE`;
-  const poll = await tx.forumPoll.findUniqueOrThrow({ where: { id: pollId }, select: { allow_multiple: true, options: { select: { id: true } } } });
+  const poll = await tx.forumPoll.findUniqueOrThrow({ where: { id: pollId }, select: { question: true, allow_multiple: true, options: { select: { id: true } }, topic: { select: { id: true, author_id: true } }, reply: { select: { id: true, topic_id: true, author_id: true } }, message: { select: { author_id: true, room_id: true } } } });
   if (!poll.allow_multiple && ids.length > 1) throw badRequest('This poll allows one answer.');
   const valid = new Set(poll.options.map(option => option.id));
   if (!ids.every(id => valid.has(id))) throw badRequest('That option is not part of this poll.');
+  const previousVotes = await tx.forumPollVote.count({ where: { poll_id: pollId, user_id: userId } });
   await tx.forumPollVote.deleteMany({ where: { poll_id: pollId, user_id: userId } });
   if (ids.length) await tx.forumPollVote.createMany({ data: (ids as string[]).map(option_id => ({ poll_id: pollId, option_id, user_id: userId })) });
+  // One notice for a new participating voter; changing options does not notify again.
+  // Never include identity or option text: anonymous votes must remain anonymous.
+  const ownerId = poll.topic?.author_id || poll.reply?.author_id || poll.message?.author_id;
+  if (ids.length && !previousVotes && ownerId && ownerId !== userId) {
+    const roomMember = !poll.message || await tx.forumChatMember.findUnique({ where: { room_id_user_id: { room_id: poll.message.room_id, user_id: ownerId } } });
+    if (roomMember) await tx.notification.create({ data: { user_id: ownerId, message: `Your ${poll.message ? 'group' : 'forum'} poll “${(poll.message ? openText(poll.message.room_id, poll.question) : poll.question).slice(0, 120)}” received a new vote.`,
+      ...(!poll.message ? { forum_target: { create: { topic_id: poll.topic?.id || poll.reply!.topic_id, ...(poll.reply ? {reply_id: poll.reply.id} : {}) } } } : {}) } });
+  }
+
 }

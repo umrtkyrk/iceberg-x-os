@@ -88,6 +88,7 @@ export const AdminUsers: React.FC = () => {
 
   // Filter list of mentors for the assign mentor dropdown (includes both mentors and admins)
   const mentors = users.filter((u) => u.role === 'MENTOR' || u.role === 'ADMIN');
+  const showWebPush = users.some((item) => typeof item.forum_push_device_count === 'number');
 
   // Usage status per account, filtered and sorted for the table.
   const now = new Date();
@@ -545,6 +546,7 @@ export const AdminUsers: React.FC = () => {
               <tr className="border-b border-gray-100 text-gray-400 font-bold text-xs uppercase bg-gray-50/50">
                 <th className="px-6 py-4">User Details</th>
                 <th className="px-6 py-4">System Role</th>
+                {showWebPush && <th className="px-6 py-4 whitespace-nowrap">Web Push</th>}
                 <th className="px-6 py-4">Cube Info</th>
                 <th className="px-6 py-4">Activity</th>
                 <th className="px-6 py-4">Last 30 Days</th>
@@ -555,7 +557,7 @@ export const AdminUsers: React.FC = () => {
             <tbody className="divide-y divide-gray-50">
               {visibleRows.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-6 py-10 text-center text-sm text-gray-400">
+                  <td colSpan={showWebPush ? 8 : 7} className="px-6 py-10 text-center text-sm text-gray-400">
                     No accounts match this filter.
                   </td>
                 </tr>
@@ -563,6 +565,7 @@ export const AdminUsers: React.FC = () => {
               {visibleRows.map(({ item, state }) => {
                 const isCubeUser = item.role === 'CUBE';
                 const isCurrent = currentUser?.id === item.id;
+                const pushDeviceCount = item.forum_push_device_count as number | null | undefined;
 
                 return (
                   <tr key={item.id} className="hover:bg-gray-50/30 transition-colors group">
@@ -585,6 +588,18 @@ export const AdminUsers: React.FC = () => {
                         {item.role}
                       </span>
                     </td>
+                    {showWebPush && (
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {typeof pushDeviceCount === 'number' ? (
+                          <div className="flex flex-col items-start gap-1" title="Registered browsers and app installations">
+                            <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase border ${pushDeviceCount > 0 ? STATUS_STYLES.active : STATUS_STYLES.never}`}>
+                              {pushDeviceCount > 0 ? 'On' : 'Off'}
+                            </span>
+                            <span className="text-xs text-gray-500">{pushDeviceCount} {pushDeviceCount === 1 ? 'device' : 'devices'}</span>
+                          </div>
+                        ) : '—'}
+                      </td>
+                    )}
                     <td className="px-6 py-4 text-gray-500 font-medium">
                       {isCubeUser && item.cube_profile ? (
                         <div className="flex items-center gap-2">

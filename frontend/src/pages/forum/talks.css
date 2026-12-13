@@ -94,7 +94,8 @@
 .cube-forum .talk-topbar { display: flex; gap: 10px; }
 .cube-forum .talk-search { flex: 1; display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 42px; border: 1px solid var(--talk-line); border-radius: 999px; background: #fff; color: var(--talk-soft); }
 .cube-forum .talk-search:focus-within { border-color: var(--talk-accent); }
-.cube-forum .talk-search input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; color: var(--talk-ink); outline: none; }
+.cube-forum .talk-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font: inherit; color: var(--talk-ink); outline: none; }
+.cube-forum .talk-search > svg { flex: none; }
 .cube-forum .talk-title { font-size: 22px; font-weight: 800; outline: none; }
 .cube-forum .talk-back { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid var(--talk-line) !important; font-weight: 700; font-size: 13px; color: var(--talk-text); }
 .cube-forum .talk-back:hover:not(:disabled) { color: var(--talk-accent); }
@@ -183,7 +184,7 @@
 /* Forms, notices, pagination */
 .cube-forum .talk-form h2 { margin-bottom: 12px; font-size: 18px; font-weight: 800; }
 .cube-forum .talk-form fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.cube-forum .talk-form label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 800; color: var(--talk-muted); }
+.cube-forum .talk-form label:where(:not(.talk-room-search-field)) { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 800; color: var(--talk-muted); }
 .cube-forum .talk-form input, .cube-forum .talk-form select, .cube-forum .talk-form textarea:not(.markdown-editor textarea) { padding: 10px 14px; border: 1px solid var(--talk-line); border-radius: 12px; font: inherit; font-weight: 500; color: var(--talk-ink); background: #fafafb; }
 .cube-forum .talk-form textarea:not(.markdown-editor textarea) { min-height: 90px; resize: vertical; }
 .cube-forum .talk-form-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 10px; }
@@ -622,7 +623,7 @@ html.dark .cube-forum .talk-thread-toggle:hover { background: #0c2a3d; }
 .cube-forum .talk-room-title .is-typing { color: var(--talk-accent); font-weight: 700; }
 .cube-forum .talk-room-title details[open] ul { margin-top: 6px; font-size: 12px; color: var(--talk-text); }
 .cube-forum .talk-private-chat .talk-room-search { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--talk-line); color: var(--talk-muted); }
-.cube-forum .talk-private-chat .talk-room-search input { flex: 1; margin: 0; height: 36px; padding: 0 14px; border-radius: 999px; border-color: var(--talk-line); background: var(--talk-bg); font-size: 13px; }
+.cube-forum .talk-room-search .talk-room-search-field { flex: 1; min-width: 0; }
 .cube-forum .talk-room-search-count { font-size: 12px; font-weight: 700; white-space: nowrap; }
 .cube-forum .talk-private-chat .talk-room-chat .talk-chat-error { margin: 8px 16px 0; }
 
@@ -647,6 +648,7 @@ html.dark .cube-forum .talk-thread-toggle:hover { background: #0c2a3d; }
 
 .cube-forum .talk-room-chat .talk-chat-composer { border-top: 1px solid var(--talk-line); padding: 10px 12px; background: var(--talk-card); }
 .cube-forum .talk-room-composer-row { display: flex; align-items: flex-end; gap: 4px; }
+.cube-forum .talk-room-composer-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .cube-forum .talk-private-chat .talk-room-composer-row textarea { flex: 1; min-width: 0; margin: 0 4px; min-height: 40px; max-height: 140px; padding: 9px 16px; border-radius: 20px; border-color: var(--talk-line); background: var(--talk-bg); resize: none; field-sizing: content; }
 .cube-forum .talk-room-send { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 999px; background: var(--talk-accent); color: #fff; transition: background .15s; }
 .cube-forum .talk-room-send:hover:not(:disabled) { background: var(--talk-accent-hover); }
@@ -687,8 +689,11 @@ html.dark .cube-forum .talk-room-error { color: #fda4af; }
 .cube-forum .talk-group-chips li:first-child { padding-right: 10px; }
 .cube-forum .talk-group-chips .talk-room-icon-btn { width: 22px; height: 22px; }
 .cube-forum .talk-people-picker { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
-.cube-forum .talk-room-search-field { display: flex; align-items: center; gap: 8px; padding: 0 14px; height: 38px; border-radius: 999px; border: 1px solid var(--talk-line); background: var(--talk-bg); color: var(--talk-muted); }
-.cube-forum .talk-private-chat .talk-room-search-field input { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; font-size: 13px; outline: none; }
+.cube-forum .talk-room-search-field { display: flex; align-items: stretch; gap: 8px; padding: 0 14px; height: 42px; border-radius: 999px; border: 1px solid var(--talk-line); background: var(--talk-bg); color: var(--talk-muted); }
+.cube-forum .talk-room-search-field:focus-within { border-color: var(--talk-accent); }
+.cube-forum .talk-room-search-field > svg { flex: none; align-self: center; }
+.cube-forum .talk-room-search-field input { flex: 1; min-width: 0; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: var(--talk-ink); font-size: 13px; outline: none; }
+html.dark .cube-forum .talk-room-search-field input { background: transparent; }
 .cube-forum .talk-people-picker ul { max-height: 240px; overflow: auto; display: flex; flex-direction: column; }
 .cube-forum .talk-people-picker li { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--talk-line); font-size: 13px; }
 .cube-forum .talk-people-picker li > span:not(.talk-room-avatar) { flex: 1; min-width: 0; display: flex; flex-direction: column; color: var(--talk-ink); font-weight: 700; }
@@ -700,8 +705,36 @@ html.dark .cube-forum .talk-room-error { color: #fda4af; }
 .cube-forum .talk-room-head-info strong { font-size: 16px; font-weight: 800; color: var(--talk-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cube-forum .talk-room-head-info small { font-size: 12px; color: var(--talk-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cube-forum .talk-room-head-info .is-typing { color: var(--talk-accent); font-weight: 700; }
+.cube-forum .talk-mission-team { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 3px; }
+.cube-forum .talk-mission-team-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.cube-forum .talk-mission-team-group b { color: var(--talk-ink); font-weight: 700; }
+.cube-forum .talk-mission-team-sep { width: 1px; height: 14px; flex: none; background: var(--talk-line); }
+.cube-forum .talk-mission-team-stack { display: inline-flex; flex: none; }
+.cube-forum .talk-mission-team-stack > * + * { margin-left: -7px; }
+.cube-forum .talk-mission-team-avatar { flex: none; box-shadow: 0 0 0 2px var(--talk-card); }
+.cube-forum .talk-mission-team-names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cube-forum .talk-mission-team-group.is-mentor { flex: none; }
+.cube-forum .talk-mission-team-group.is-cubes { overflow: hidden; }
+.cube-forum .talk-mission-team-more { flex: none; font-weight: 700; }
+/* Phones: avatars carry the line; the names are in the group info panel and the tooltip. */
+@media (max-width: 640px) {
+  .cube-forum .talk-mission-team { gap: 6px; }
+  .cube-forum .talk-mission-team-sep, .cube-forum .talk-mission-team-name, .cube-forum .talk-mission-team-names { display: none; }
+  .cube-forum .talk-mission-team-avatar { width: 20px; height: 20px; font-size: 9px; }
+  .cube-forum .talk-mission-team-stack > * + * { margin-left: -6px; }
+}
 .cube-forum .talk-room-notice { align-self: center; display: inline-flex; align-items: center; gap: 6px; max-width: 460px; padding: 6px 12px; border-radius: 10px; background: #fef9c3; color: #713f12; font-size: 11px; text-align: center; }
 html.dark .cube-forum .talk-room-notice { background: #3a3411; color: #fde68a; }
+/* The room restyles the older chat list. The older dark rules above are more specific than the
+   room's light resets, so they boxed every message in dark mode; repeat the resets for dark. */
+html.dark .cube-forum .talk-room-chat .talk-chat-messages > li { background: transparent; color: inherit; }
+html.dark .cube-forum .talk-room-chat .talk-chat-reply { background: var(--talk-bg); border-color: var(--talk-accent); }
+html.dark .cube-forum .talk-room-chat .talk-chat-reply.is-draft { background: var(--talk-accent-soft); }
+/* Mission rooms: link back to the mission. Colours come from the --talk-* tokens, which switch in dark mode. */
+.cube-forum .talk-room-mission { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--talk-line); border-radius: 10px; background: var(--talk-card); color: var(--talk-muted); font-size: 12px; }
+.cube-forum .talk-room-mission a { color: var(--talk-text); font-weight: 800; }
+.cube-forum .talk-room-back { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; margin-right: 4px; border-radius: 8px; color: var(--talk-ink); font-weight: 800; }
+.cube-forum .talk-room-back:hover:not(:disabled) { background: var(--talk-hover); color: var(--talk-accent); }
 .cube-forum .talk-room-readonly { padding: 14px; border-top: 1px solid var(--talk-line); text-align: center; font-size: 13px; color: var(--talk-muted); background: var(--talk-card); }
 
 /* Own messages stay white until everyone in the group has seen them, then turn pink. */
@@ -741,6 +774,7 @@ html.dark .cube-forum .talk-room-notice { background: #3a3411; color: #fde68a; }
 .cube-forum .talk-group-row.is-action .talk-group-icon { background: var(--talk-accent); color: #fff; }
 .cube-forum .talk-group-badge { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: var(--talk-accent-soft); color: var(--talk-accent); font-size: 10px; font-weight: 800; }
 .cube-forum .talk-group-members { display: flex; flex-direction: column; }
+.cube-forum .talk-group-member-actions { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex: 0 0 34px; }
 .cube-forum .talk-group-menu { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px 40px; padding: 4px; border-radius: 12px; background: var(--talk-bg); }
 .cube-forum .talk-group-menu button { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--talk-text); text-align: left; }
 .cube-forum .talk-group-menu button:hover:not(:disabled) { background: var(--talk-card); }
@@ -941,3 +975,79 @@ html.dark .cube-forum .talk-room-notice { background: #3a3411; color: #fde68a; }
 .cube-forum .talk-post-card-stats svg:not(:first-child) { margin-left: 8px; }
 .cube-forum .talk-post-card.is-loading { height: 120px; background: var(--talk-hover); }
 .cube-forum .talk-post-card.is-gone { color: var(--talk-muted); font-size: 12px; font-style: italic; }
+
+/* Keep progression and signature badges aligned with wrapped author names. */
+.cube-forum .forum-stage, .cube-forum .forum-founding { flex: 0 0 auto; white-space: nowrap; align-self: center; }
+.cube-forum .forum-author-link { min-width: 0; max-width: 100%; }
+.cube-forum .forum-author-link strong { overflow-wrap: anywhere; min-width: 0; }
+.cube-forum .forum-showcase { flex: 0 0 auto; }
+.cube-forum .talk-post > .forum-signature-rare, .cube-forum .talk-post > .forum-signature-legendary { margin-left: 39px; max-width: calc(100% - 39px); }
+.cube-forum .forum-signature-rare, .cube-forum .forum-signature-legendary { vertical-align: middle; flex-wrap: wrap; row-gap: 4px; }
+.cube-forum .forum-signature-crest { white-space: nowrap; align-self: center; }
+.cube-forum .forum-signature-text { flex: 1 1 120px; }
+.cube-forum .talk-voice-recorder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--talk-muted); padding: 4px 8px; font-size: 12px; }
+.cube-forum .talk-voice-player { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cube-forum .talk-voice-player audio { width: 260px; max-width: 100%; }
+.cube-forum .talk-message-readers { flex-basis: 100%; max-width: 100%; color: var(--talk-muted); font-size: 11px; }
+.cube-forum .talk-message-readers summary { cursor: pointer; }
+.cube-forum .talk-message-readers[open] { padding: 8px; border: 1px solid var(--talk-line); border-radius: 8px; background: var(--talk-card); color: var(--talk-ink); }
+.cube-forum .talk-message-readers ul { margin: 4px 0 8px; padding-left: 16px; }
+.cube-forum .talk-room-bubble-foot { flex-wrap: wrap; }
+
+/* Touch layouts keep room tools reachable without crowding the conversation. */
+.cube-forum .talk-room-info-dialog {
+  width: min(480px, calc(100% - 24px)); max-height: min(680px, calc(100dvh - 32px));
+  margin: auto; padding: 0; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--talk-line); border-radius: 18px; background: var(--talk-card); color: var(--talk-ink);
+}
+.cube-forum .talk-room-info-dialog::backdrop { background: rgba(10, 12, 18, .5); }
+.cube-forum .talk-room-info-dialog .talk-group-info { border: 0; }
+
+@media (max-width: 960px) {
+  /* Form controls inherit different sizes from the editor and room panels. */
+  .cube-forum :is(textarea, select, input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])) {
+    font-size: 16px !important;
+  }
+  .cube-forum :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]), select) { min-height: 40px; }
+  .cube-forum :is(.talk-btn, .talk-pill, .talk-room-icon-btn, .talk-poll-icon, .talk-filter-toggle, .talk-sort button,
+    .talk-credits a, .forum-author-link, .forum-preferences .talk-hint a, .talk-audience-options button, .markdown-editor-toolbar button,
+    .talk-poll-option, .talk-poll-view, .talk-poll-switch, .talk-search-clear, .talk-group-menu button) { min-height: 40px; }
+  .cube-forum :is(.talk-room-icon-btn, .talk-poll-icon, .markdown-editor-toolbar button, .talk-search-clear) { min-width: 40px; }
+  .cube-forum .talk-search { height: 44px; }
+  .cube-forum .forum-preferences .talk-hint a { display: inline-flex; align-items: center; }
+  .cube-forum .talk-mobile-nav select { padding-inline: 10px 24px; text-overflow: ellipsis; white-space: nowrap; }
+  .cube-forum .markdown-editor-formatting { flex-wrap: wrap; min-width: 0; }
+  .cube-forum .markdown-editor-formatting > button { display: inline-grid; place-items: center; }
+  .cube-forum .talk-room-chat .talk-chat-message-actions { gap: 2px; }
+  .cube-forum .talk-room-chat .talk-chat-message-actions > button { opacity: 1; min-width: 40px; min-height: 40px; padding: 0 6px; }
+  .cube-forum .talk-message-readers summary { min-height: 40px; padding-block: 10px; }
+  .cube-forum .talk-room-mission.is-navigation-only, .cube-forum .talk-room-mission .talk-room-back { display: none; }
+  .cube-forum .talk-room-chat { height: clamp(360px, 75dvh, 680px); }
+  .cube-forum .talk-room-chat-head { padding: 6px 10px; gap: 8px; }
+  .cube-forum .talk-private-chat .talk-room-search { padding: 6px 10px; }
+  .cube-forum.talk-chat-page .talk-room-composer-row textarea { margin: 0; min-height: 42px; padding: 8px 12px; }
+  .cube-forum .talk-room-composer-tools { flex: none; }
+}
+
+@media (max-width: 640px) {
+  .cube-forum .talk-room-composer-row { flex-wrap: wrap; gap: 6px; }
+  .cube-forum .talk-room-composer-tools { flex-basis: 100%; }
+}
+
+@media (min-width: 700px) and (max-width: 860px) and (orientation: landscape) {
+  .cube-forum.talk-forum:not(.talk-chat-page) { grid-template-columns: minmax(0, 1fr) minmax(200px, 28%); }
+  .cube-forum .talk-mobile-nav { grid-column: 1 / -1; }
+  .cube-forum .talk-side { grid-column: 2; }
+}
+
+@media (min-width: 700px) and (max-width: 960px) and (orientation: landscape) {
+  .cube-forum .talk-room-workspace { grid-template-columns: minmax(0, 1fr) minmax(210px, 30%); grid-template-rows: auto 1fr; min-height: 0; }
+  .cube-forum .talk-room-chat { grid-area: 1 / 1 / span 2 / 2; height: clamp(298px, calc(100dvh - 76px), 640px); }
+  .cube-forum .talk-room-side.is-left { grid-area: 1 / 2; }
+  .cube-forum .talk-room-side.is-right { grid-area: 2 / 2; }
+  .cube-forum .talk-room-chat .talk-chat-messages { padding: 8px; }
+  .cube-forum .talk-room-bubble-foot { gap: 4px 8px; }
+  .cube-forum .talk-message-readers:not([open]) { flex-basis: auto; }
+  .cube-forum .talk-room-chat .talk-chat-composer { flex-shrink: 0; max-height: 55%; overflow-y: auto; padding: 4px 8px; }
+  .cube-forum .talk-room-chat .talk-voice-recorder { padding: 0 0 4px; }
+}

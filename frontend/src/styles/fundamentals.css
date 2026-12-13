@@ -160,6 +160,32 @@
 .fundamentals-container table.tcompare tr:nth-child(even) td {
   background: rgba(255, 255, 255, 0.015);
 }
+/* Long unbroken strings in topic text (e.g. the sample JWT) must wrap on phones. */
+.fundamentals-container .topic-html-content {
+  overflow-wrap: break-word;
+}
+/* Wide comparison tables (e.g. HTTP status codes) are wider than a phone.
+   Let the table scroll on its own instead of widening the whole page. */
+@media (max-width: 640px) {
+  .fundamentals-container table.tcompare {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .fundamentals-container table.tcompare th,
+  .fundamentals-container table.tcompare td {
+    padding: 8px 10px;
+    /* Keep columns readable; the table scrolls sideways instead of
+       squeezing every word onto its own line. */
+    min-width: 10rem;
+  }
+  /* The first column is a short label (code, method, term). */
+  .fundamentals-container table.tcompare th:first-child,
+  .fundamentals-container table.tcompare td:first-child {
+    min-width: 0;
+  }
+}
 
 /* Learning Resource Card */
 .fundamentals-container .learning-resource {
