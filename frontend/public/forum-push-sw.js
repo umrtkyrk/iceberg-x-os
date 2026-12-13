@@ -8,7 +8,8 @@ self.addEventListener('push', event => {
   let payload;
   try { payload = event.data?.json(); } catch { return; }
   if (!idPattern.test(payload?.room) || !/^[\w-]{32}$/.test(payload?.tag)) return;
-  event.waitUntil(self.registration.showNotification('Iceberg X', {
+  const sender = (typeof payload.sender === 'string' && payload.sender.trim()) || 'Iceberg X';
+  event.waitUntil(self.registration.showNotification(sender, {
     body: (typeof payload.preview === 'string' && payload.preview.trim()) || 'You have a new group message.',
     icon: '/images/brand/iceberg-x-icon-192.png',
     tag: 'forum-room-' + payload.tag,

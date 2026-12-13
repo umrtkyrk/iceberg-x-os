@@ -3,19 +3,56 @@ import { api } from '../../utils/api';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 export const isVoiceFile = (name: string) => /^voice-.*\.(webm|ogg|m4a)$/i.test(name);
-export function VoicePlayback({path, name}: {path: string; name: string}) {
-  const [url, setUrl] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(false);
-  const active = useRef(true), objectUrl = useRef('');
-  useEffect(() => {active.current = true; return () => {active.current = false; if(objectUrl.current) URL.revokeObjectURL(objectUrl.current);};}, [path]);
-  const load = async () => {
-    setLoading(true); setError('');
-    try {const {blob} = await api.downloadBlob(path); if(!active.current) return;
-      const mime = name.endsWith('.m4a') ? 'audio/mp4' : name.endsWith('.ogg') ? 'audio/ogg' : 'audio/webm';
-      const next = URL.createObjectURL(new Blob([blob], {type:mime})); objectUrl.current=next; setUrl(next);
-    } catch(e) {if(active.current) setError(e instanceof Error ? e.message : 'Audio unavailable.');}
-    finally {if(active.current) setLoading(false);}
-  };
-  return <div className="talk-voice-player">{url ? <audio controls preload="metadata" src={url} aria-label="Voice message" onError={()=>setError('This browser cannot play this audio. Use Download instead.')}/> : <button type="button" className="talk-pill" disabled={loading} onClick={()=>void load()}>{loading?'Loading audio…':'▶ Load voice message'}</button>}{error && <span role="alert">{error}</span>}</div>;
+export function VoicePlayback({ path, name }: { path: string; name: string }) {
+  const player = useRef<HTMLAudioElement>(null);
+  const [url, setUrl] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let disposed = false;
+    let objectUrl = '';
+    setFailed(false);
+    setUrl('');
+    const load = async () => {
+      try {
+        const { blob } = await api.downloadBlob(path);
+        if (disposed) return;
+        const mime = /\.m4a$/i.test(name) ? 'audio/mp4' : /\.ogg$/i.test(name) ? 'audio/ogg' : 'audio/webm';
+        objectUrl = URL.createObjectURL(blob.slice(0, blob.size, mime));
+        setUrl(objectUrl);
+      } catch {
+        if (!disposed) setFailed(true);
+      }
+    };
+
+    // The file endpoint requires authentication. Fetch only recordings near the viewport.
+    let observer: IntersectionObserver | undefined;
+    if (player.current && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(entries => {
+        if (!disposed && entries.some(entry => entry.isIntersecting)) {
+          observer?.disconnect();
+          void load();
+        }
+      }, { rootMargin: '150px' });
+      observer.observe(player.current);
+    } else {
+      void load();
+    }
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [path, name, attempt]);
+
+  return <div className="talk-voice-player">
+    <audio ref={player} controls controlsList="nodownload" preload="metadata" src={url || undefined}
+      aria-label="Voice message" aria-busy={!url && !failed} onError={() => setFailed(true)}/>
+    {failed && <button type="button" className="talk-pill" onClick={() => setAttempt(n => n + 1)}>
+      Audio unavailable. Retry
+    </button>}
+  </div>;
 }
 
 export function VoiceRecorder({disabled, onRecorded, onActive}: {disabled: boolean; onRecorded: (file: File)=>Promise<void>; onActive: (active:boolean)=>void}) {

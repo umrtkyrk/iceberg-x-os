@@ -35,10 +35,11 @@ test('group push previews and opens the exact local message and supports older r
     },
   });
   await new Promise(resolve => handlers.get('push')({
-    data: { json: () => ({ room, message, tag, preview: 'Ece: Merhaba 👋', url: 'https://example.invalid' }) },
+    data: { json: () => ({ room, message, tag, sender: 'Ece Demo', preview: 'Merhaba 👋', url: 'https://example.invalid' }) },
     waitUntil: promise => resolve(promise),
   }));
-  assert.equal(notices[0].body, 'Ece: Merhaba 👋');
+  assert.equal(notices[0].title, 'Ece Demo');
+  assert.equal(notices[0].body, 'Merhaba 👋');
   assert.equal(notices[0].tag, 'forum-room-' + tag);
   assert.equal(notices[0].renotify, true);
   assert.deepEqual(Object.keys(notices[0].data), ['room', 'message']);
@@ -47,6 +48,7 @@ test('group push previews and opens the exact local message and supports older r
     data: { json: () => ({ room, tag }) },
     waitUntil: promise => resolve(promise),
   }));
+  assert.equal(notices[1].title, 'Iceberg X');
   assert.equal(notices[1].body, 'You have a new group message.');
   let closed = false;
   await new Promise(resolve => handlers.get('notificationclick')({

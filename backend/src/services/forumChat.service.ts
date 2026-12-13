@@ -1,3 +1,4 @@
+import { chatPreview, previewSelect } from './forumChatPreview';
 import { reconcileMissionRooms, syncMissionRoom } from './forumMissionRoom.service';
 import { enqueueChatPush, forumPushEnabled } from './forumPush.service';
 import { Prisma } from '@prisma/client';
@@ -35,8 +36,6 @@ function roomRepos(roomId: string, stored: string | null) {
   try { const list = JSON.parse(value); return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : []; } catch { return []; }
 }
 const MAX_PINS = 3;
-const pinnedPreview = (roomId: string, row: { body: string; poll: { question: string } | null; _count: { attachments: number } }) =>
-  (openText(roomId, row.body) || (row.poll ? `📊 ${openText(roomId, row.poll.question)}` : row._count.attachments ? 'Attachment' : '')).slice(0, 160);
 const linkSelect = { id: true, title: true, url: true, created_at: true } satisfies Prisma.ForumChatLinkSelect;
 
 async function lockRoom(tx: Tx, id: string) {
@@ -97,12 +96,12 @@ export async function listChatRooms(actor: ForumActor, page: number) {
       select: { id: true, name: true, mission_id: true, updated_at: true, _count: { select: { members: true } },
         members: { where: { user_id: actor.id }, select: { role: true } },
         messages: { orderBy: [{ created_at: 'desc' }, { id: 'desc' }], take: 1,
-          select: { body: true, deleted_at: true, created_at: true, author: { select: { id: true, name: true } }, poll: { select: { question: true } }, _count: { select: { attachments: true } } } } } })]);
+          select: { ...previewSelect, deleted_at: true, created_at: true, author: { select: { id: true, name: true } } } } } })]);
   return { rooms: rooms.map(({ members, messages, ...room }) => {
     const last = messages[0];
     return { ...room, name: openText(room.id, room.name), my_role: members[0]?.role || 'MEMBER',
       last_message: last ? { created_at: last.created_at, author: last.author, deleted: !!last.deleted_at,
-        body: last.deleted_at ? '' : (openText(room.id, last.body) || (last.poll ? `📊 ${openText(room.id, last.poll.question)}` : '') || (last._count.attachments ? 'Attachment' : '')).slice(0, 120) } : null };
+        body: last.deleted_at ? '' : chatPreview(room.id, last).slice(0, 120) } : null };
   }), total, page, pageSize: size };
 }
 
@@ -149,7 +148,7 @@ export async function chatRoomDetails(actor: ForumActor, id: string) {
       tx.forumChatTask.findMany({ where: { room_id: id }, orderBy: [{ created_at: 'asc' }, { id: 'asc' }], select: taskSelect }),
       tx.forumChatLink.findMany({ where: { room_id: id }, orderBy: [{ created_at: 'asc' }, { id: 'asc' }], select: linkSelect }),
       tx.forumChatMessage.findMany({ where: { room_id: id, deleted_at: null, pinned_at: { not: null } }, orderBy: [{ pinned_at: 'desc' }, { id: 'asc' }], take: MAX_PINS,
-        select: { id: true, body: true, created_at: true, author: { select: { id: true, name: true } }, poll: { select: { question: true } }, _count: { select: { attachments: true } } } }),
+        select: { ...previewSelect, id: true, created_at: true, author: { select: { id: true, name: true } } } }),
     ]);
     const admin = member.role === 'ADMIN';
     const mission_team = room.mission_id ? await missionTeam(tx, room.mission_id) : null;
@@ -161,7 +160,7 @@ export async function chatRoomDetails(actor: ForumActor, id: string) {
       members: members.map(row => ({ ...row.user, group_role: row.role, joined_at: row.joined_at })), typing: typing.map(row => row.user),
       tasks: tasks.map(task => ({ ...task, title: openText(id, task.title) })),
       links: links.map(link => ({ ...link, title: openText(id, link.title), url: openText(id, link.url) })),
-      pinned: pinned.map(row => ({ id: row.id, created_at: row.created_at, author: row.author, body: pinnedPreview(id, row) })),
+      pinned: pinned.map(row => ({ id: row.id, created_at: row.created_at, author: row.author, body: chatPreview(id, row).slice(0, 160) })),
     };
   });
 }
@@ -283,7 +282,7 @@ async function removeStoredFiles(keys: string[]) {
 export const CHAT_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const messageSelect = { id: true, body: true, created_at: true, edited_at: true, deleted_at: true, pinned_at: true,
   author: { select: person }, attachments: { select: chatAttachmentSelect }, reactions: { select: { user_id: true, emoji: true } },
-  reply_to: { select: { id: true, body: true, deleted_at: true, author: { select: { name: true } }, poll: { select: { question: true } } } },
+  reply_to: { select: { ...previewSelect, id: true, deleted_at: true, author: { select: { name: true } } } },
   poll: { select: pollSelect } } satisfies Prisma.ForumChatMessageSelect;
 const SEARCH_WINDOW = 5000;
 const MESSAGE_PAGE_SIZE = 50;
@@ -332,7 +331,7 @@ ${row.poll ? openText(id, row.poll.question) : ''}`.toLocaleLowerCase('tr').incl
         reactions: message.deleted_at ? [] : message.reactions,
         poll: message.deleted_at ? null : projectPoll(message.poll, actor.id, value => openText(id, value)),
         reply_to: !message.deleted_at && message.reply_to ? { id: message.reply_to.id, deleted_at: message.reply_to.deleted_at, author: message.reply_to.author,
-          body: message.reply_to.deleted_at ? '' : (openText(id, message.reply_to.body) || (message.reply_to.poll ? `📊 ${openText(id, message.reply_to.poll.question)}` : '')).slice(0, 160) } : null,
+          body: message.reply_to.deleted_at ? '' : chatPreview(id, message.reply_to).slice(0, 160) } : null,
         read_by: readBy,
         read_all: audience.length > 0 && audience.every(reader => hasRead(reader, message)),
       };

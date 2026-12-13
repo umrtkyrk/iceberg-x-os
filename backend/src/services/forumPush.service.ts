@@ -5,7 +5,7 @@ import { APP_URL } from '../config/env';
 import { resolveForumPushIdentity } from './forumPushIdentity.service';
 import { badRequest, conflict, notFound } from '../utils/http';
 import prisma from './prisma';
-import { openText } from './forumChatCrypto.service';
+import { chatPreview, previewSelect } from './forumChatPreview';
 import { syncMissionRoom } from './forumMissionRoom.service';
 
 let config: Awaited<ReturnType<typeof resolveForumPushIdentity>> = null;
@@ -104,7 +104,7 @@ export async function chatPushRecipients(messageId: string) {
     if (rooms[0].mission_id) await syncMissionRoom(tx, message.room_id);
     const content = await tx.forumChatMessage.findUnique({
       where: { id: message.id, deleted_at: null },
-      select: { body: true, poll: { select: { question: true } }, _count: { select: { attachments: true } } },
+      select: { ...previewSelect, author: { select: { name: true } } },
     });
     if (!content) return null;
     const devices = await tx.forumPushSubscription.findMany({
@@ -128,15 +128,14 @@ export async function deliverChatPush(messageId: string) {
   const delivery = await chatPushRecipients(messageId);
   if (!delivery?.devices.length) return;
   const tag = createHash('sha256').update(delivery.roomId).digest('base64url').slice(0, 32);
-  const { body, poll, _count } = delivery.content;
-  const text = openText(delivery.roomId, body)
-    || (poll ? `📊 ${openText(delivery.roomId, poll.question)}` : '')
-    || (_count.attachments ? 'Attachment' : '');
+  const name = delivery.content.author?.name.replace(/\s+/g, ' ').trim() || 'Iceberg X';
+  const sender = Array.from(name).slice(0, 80).join('');
+  const text = chatPreview(delivery.roomId, delivery.content);
   const characters = Array.from(text.replace(/\s+/g, ' ').trim());
   const preview = characters.length > MAX_PREVIEW_LENGTH
     ? characters.slice(0, MAX_PREVIEW_LENGTH - 1).join('') + '…'
     : characters.join('');
-  const payload = JSON.stringify({ room: delivery.roomId, message: messageId, tag, preview });
+  const payload = JSON.stringify({ room: delivery.roomId, message: messageId, tag, sender, preview });
   let retry = false;
   const send = async (device: typeof delivery.devices[number]) => {
     try { pushEndpoint(device.endpoint); } catch { return; }

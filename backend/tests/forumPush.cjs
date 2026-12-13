@@ -36,7 +36,8 @@ module.exports = async ({ db, chat, cube, other, staff }) => {
     assert.ok(await db.forumChatPushJob.findUnique({ where: { message_id: message.id } }));
     await push.deliverChatPush(message.id);
     assert.deepEqual(deliveries.map(record => record.endpoint), [recipient.endpoint]);
-    assert.deepEqual(Object.keys(deliveries[0].payload).sort(), ['message', 'preview', 'room', 'tag']);
+    assert.deepEqual(Object.keys(deliveries[0].payload).sort(), ['message', 'preview', 'room', 'sender', 'tag']);
+    assert.equal(deliveries[0].payload.sender, 'Integration test');
     assert.equal(deliveries[0].payload.room, room.id);
     assert.equal(deliveries[0].payload.message, message.id);
     assert.equal(deliveries[0].payload.preview, 'Merhaba! Yeni mesaj 👋');
@@ -58,9 +59,23 @@ module.exports = async ({ db, chat, cube, other, staff }) => {
     assert.equal(deliveries[1].payload.message, next.id);
     assert.equal(deliveries[1].payload.preview, '👋'.repeat(159) + '…');
 
+    const { sealText } = require('../dist/services/forumChatCrypto.service');
+    const file = await db.forumChatAttachment.create({ data: {
+      room_id: room.id, uploader_id: cube.id, original_name: sealText(room.id, 'voice-123.m4a'),
+      byte_size: 32, storage_key: randomUUID(),
+    } });
+    const voice = await chat.sendChatMessage(cube, room.id, { body: '', attachment_ids: [file.id] });
+    await push.deliverChatPush(voice.id);
+    assert.equal(deliveries[2].payload.preview, '🎙 Voice message');
+    const { rooms } = await chat.listChatRooms(other, 1);
+    assert.equal(rooms.find(row => row.id === room.id).last_message.body, '🎙 Voice message');
+    const reply = await chat.sendChatMessage(other, room.id, { body: 'Thanks', reply_to_id: voice.id });
+    const { messages } = await chat.chatMessages(cube, room.id, 1);
+    assert.equal(messages.find(row => row.id === reply.id).reply_to.body, '🎙 Voice message');
+
     await chat.removeChatMember(cube, room.id, other.id);
     await push.deliverChatPush(next.id);
-    assert.equal(deliveries.length, 2);
+    assert.equal(deliveries.length, 3);
     await push.removePushSubscription(other.id, recipient);
     assert.equal((await push.pushSubscriptionStatus(other.id, recipient)).active, false);
   } finally {

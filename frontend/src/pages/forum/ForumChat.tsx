@@ -61,12 +61,19 @@ function RoomAttachments({ files, roomPath, download, locked }: {
       <RoomPhoto key={file.id} path={path(file)} name={file.original_name} locked={locked} download={() => download(file)}/>
     )}/>}
     {others.length > 0 && <ul className="talk-chat-files">{others.map(file => <li key={file.id}>
-      {isVoiceFile(file.original_name) && <VoicePlayback path={path(file)} name={file.original_name}/>}
+      {isVoiceFile(file.original_name) ? <VoicePlayback path={path(file)} name={file.original_name}/> :
       <button type="button" className="talk-chat-file" disabled={locked} onClick={() => download(file)}>
         <Paperclip size={14}/> {file.original_name} <small>{fileSize(file.byte_size)} · Download</small>
-      </button>
+      </button>}
     </li>)}</ul>}
   </>;
+}
+
+function draftPreview(message: Message | null) {
+  if (!message) return '';
+  if (message.body) return message.body.slice(0, 160);
+  return message.attachments.length && message.attachments.every(file => isVoiceFile(file.original_name))
+    ? '🎙 Voice message' : 'Attachment';
 }
 
 interface Attachment { id: string; original_name: string; byte_size: number }
@@ -419,8 +426,11 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
           {updateOpen && <MissionUpdatePanel roomPath={roomPath} canShare={canSend} onClose={() => setUpdateOpen(false)} onPosted={shared => { setUpdateOpen(false); setNotice(shared ? 'Update posted and shared in this group.' : 'Update posted to your mission.'); window.setTimeout(() => setNotice(''), 4000); if (shared) { changeMessagePage(1); refresh(); } }}/>}
           {notice && <p className="talk-update-notice" role="status">{notice}</p>}
           {canSend ? <form onSubmit={send} className="talk-chat-composer">
-            {(replyTo || editing) && <div className="talk-chat-reply is-draft"><div><strong>{editing ? 'Editing your message' : `Replying to ${replyTo?.author?.name || 'Former member'}`}</strong><p>{(editing || replyTo)?.body.slice(0, 160) || 'Attachment'}</p></div><button type="button" className="talk-room-icon-btn" aria-label={`Cancel ${editing ? 'edit' : 'reply'}`} onClick={cancelCompose}><X size={16}/></button></div>}
-            {!!attachments.length && <ul className="talk-chat-files is-staged" aria-label="Files to send">{attachments.map(file => <li key={file.id}>{isVoiceFile(file.original_name) && <VoicePlayback path={`${roomPath}/files/${encodeURIComponent(file.id)}`} name={file.original_name}/>}<span><Paperclip size={13}/> {file.original_name} · {fileSize(file.byte_size)}</span><button type="button" className="talk-room-icon-btn" disabled={locked} aria-label={`Remove ${file.original_name}`} onClick={() => void mutate(async () => { await api.delete(`${roomPath}/files/${file.id}`); setAttachments(old => old.filter(item => item.id !== file.id)); })}><X size={14}/></button></li>)}</ul>}
+            {(replyTo || editing) && <div className="talk-chat-reply is-draft"><div><strong>{editing ? 'Editing your message' : `Replying to ${replyTo?.author?.name || 'Former member'}`}</strong><p>{draftPreview(editing || replyTo)}</p></div><button type="button" className="talk-room-icon-btn" aria-label={`Cancel ${editing ? 'edit' : 'reply'}`} onClick={cancelCompose}><X size={16}/></button></div>}
+            {!!attachments.length && <ul className="talk-chat-files is-staged" aria-label="Files to send">{attachments.map(file => <li key={file.id}>
+              {isVoiceFile(file.original_name) ? <VoicePlayback path={`${roomPath}/files/${encodeURIComponent(file.id)}`} name={file.original_name}/> :
+                <span><Paperclip size={13}/> {file.original_name} · {fileSize(file.byte_size)}</span>}
+              <button type="button" className="talk-room-icon-btn" disabled={locked} aria-label={`Remove ${file.original_name}`} onClick={() => void mutate(async () => { await api.delete(`${roomPath}/files/${file.id}`); setAttachments(old => old.filter(item => item.id !== file.id)); })}><X size={14}/></button></li>)}</ul>}
             {!editing && !pollDraft && <VoiceRecorder key={selected} disabled={busy || uploading || attachments.length >= 5} onActive={setVoiceActive} onRecorded={file => uploadFiles([file])}/>}
             {pollDraft && <PollEditor idPrefix="room-poll" value={pollDraft} disabled={locked} onChange={setPollDraft} onRemove={() => setPollDraft(null)}/>}
             {emojiOpen && <div className="talk-chat-emoji" role="group" aria-label="Choose an emoji" onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setEmojiOpen(false); textarea.current?.focus(); } }}>{EMOJIS.map(([emoji, label]) => <button type="button" key={label} aria-label={`Insert ${label} emoji`} disabled={locked} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
