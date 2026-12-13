@@ -518,9 +518,11 @@
 @keyframes ixw-bob { from { transform: translateY(0); } to { transform: translateY(-60px); } }
 @keyframes ixw-turn { to { transform: rotate(360deg); } }
 
+/* Reduced motion stills the slide animations, but not the progress bar: the
+   bar is the story's clock, and cutting it to 0.01ms made every slide end at
+   once and the story jump straight to the last slide. */
 @media (prefers-reduced-motion: reduce) {
-  .ixw-slide *,
-  .ixw-progress .playing i { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; }
+  .ixw-slide * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; }
 }
 
 /* The recap grid and the last slide's buttons need the room the ticker and sticker take. */

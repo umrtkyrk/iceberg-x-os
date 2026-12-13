@@ -167,7 +167,16 @@ function Viewer({ data, onVisibility }: { data: CubeWrappedData; onVisibility: (
               <i
                 key={`${round}-${index}-${i}`}
                 style={i === index && !last ? { animationDuration: `${SECONDS[s.kind]}s`, animationPlayState: paused || held ? 'paused' : 'running' } : undefined}
-                onAnimationEnd={i === index && !last ? () => go(1) : undefined}
+                onAnimationEnd={
+                  i === index && !last
+                    ? e => {
+                        // Move on only when the bar really ran its time. Any
+                        // setting that shortens it (reduced motion, a user
+                        // stylesheet) would otherwise skip every slide.
+                        if (e.elapsedTime >= SECONDS[s.kind] - 0.25) go(1);
+                      }
+                    : undefined
+                }
               />
             </span>
           ))}
