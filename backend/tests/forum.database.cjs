@@ -54,6 +54,7 @@ async function main() {
     run(['db', 'execute', '--file', path.join(__dirname, '../prisma/migrations/20261117200000_forum_chat_pins/migration.sql'), '--schema', baselineFile]);
     run(['db', 'execute', '--file', path.join(__dirname, '../prisma/migrations/20261117210000_forum_post_visibility/migration.sql'), '--schema', baselineFile]);
     run(['db', 'execute', '--file', path.join(__dirname, '../prisma/migrations/20261119180000_forum_mission_rooms/migration.sql'), '--schema', baselineFile]);
+    run(['db', 'execute', '--file', path.join(__dirname, '../prisma/migrations/20261212120000_forum_web_push/migration.sql'), '--schema', baselineFile]);
     db = require('../dist/services/prisma').default;
     const forum = require('../dist/services/forum.service');
     const staff = { id: randomUUID(), role: 'MENTOR' }, cube = { id: randomUUID(), role: 'CUBE' }, other = { id: randomUUID(), role: 'CUBE' };
@@ -381,7 +382,7 @@ async function main() {
     await assert.rejects(chat.addChatMembers(cube, room.id, { user_ids: [other.id] }), e => e.status === 403);
     await assert.rejects(chat.sendChatMessage(cube, room.id, { body: ' '.repeat(5) }), e => e.status === 400);
     await assert.rejects(chat.sendChatMessage(cube, room.id, { body: 'x'.repeat(5001) }), e => e.status === 400);
-    await chat.sendChatMessage(cube, room.id, { body: 'PrivateBodySentinel' });
+    const privateMessage = await chat.sendChatMessage(cube, room.id, { body: 'PrivateBodySentinel' });
     const secretMessages = await chat.chatMessages(cube, room.id, 1);
     assert.equal(secretMessages.messages[0].body, 'PrivateBodySentinel');
     assert.doesNotMatch(JSON.stringify(secretMessages), /password_hash|@example|nda_status/);
@@ -412,7 +413,7 @@ async function main() {
     assert.equal(await db.forumChatMessage.count({ where: { body: 'RevocationRaceSentinel' } }), 0);
     await chat.addChatMembers(adminActor, room.id, { user_ids: [cube.id] });
     const secondRoom = await chat.createChatRoom(adminActor, { name: 'Other room', member_ids: [staff.id] });
-    await chat.sendChatMessage(staff, secondRoom.id, { body: 'SecondRoomOnlySentinel' });
+    const otherRoomMessage = await chat.sendChatMessage(staff, secondRoom.id, { body: 'SecondRoomOnlySentinel' });
     assert.doesNotMatch(JSON.stringify(await chat.chatMessages(cube, room.id, 1)), /SecondRoomOnlySentinel/);
     await assert.rejects(chat.chatMessages(cube, secondRoom.id, 1), e => e.status === 404);
     // Real HTTP routes reject direct requests from outsiders, including admin non-members.
@@ -420,8 +421,9 @@ async function main() {
     const server = require('../dist/app').default.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     try {
-      const root = 'http://127.0.0.1:' + server.address().port + '/api/forum';
-      const request = (actor, path, options = {}) => fetch(root + path, { ...options, headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + jwt.sign(actor, process.env.JWT_SECRET) } : {}) } });
+      const root = 'http://127.0.0.1:' + server.address().port + '/api';
+      const requestApi = (actor, path, options = {}) => fetch(root + path, { ...options, headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: 'Bearer ' + jwt.sign(actor, process.env.JWT_SECRET) } : {}) } });
+      const request = (actor, path, options) => requestApi(actor, '/forum' + path, options);
       assert.equal((await request(null, '/chat/rooms')).status, 401);
       const denied = await request(other, '/chat/rooms/' + room.id + '/messages');
       assert.equal(denied.status, 404); assert.match(denied.headers.get('cache-control'), /no-store/);
@@ -430,12 +432,41 @@ async function main() {
       assert.equal((await request(outsiderAdmin, '/chat/rooms/' + room.id + '/messages')).status, 404);
       assert.equal((await request(other, '/chat/rooms/' + room.id + '/messages', { method: 'POST', body: JSON.stringify({ body: 'Direct request' }) })).status, 404);
       assert.equal((await request(cube, '/chat/rooms/' + room.id + '/messages')).status, 200);
+      const messagePath = '/chat/rooms/' + room.id + '/messages?message=';
+      const targetResponse = await request(cube, messagePath + privateMessage.id);
+      assert.equal(targetResponse.status, 200);
+      assert.equal((await targetResponse.json()).target_found, true);
+      const unavailable = await (await request(cube, messagePath + otherRoomMessage.id)).json();
+      assert.equal(unavailable.target_found, false);
+      assert.doesNotMatch(JSON.stringify(unavailable), /SecondRoomOnlySentinel/);
+      assert.equal((await request(outsiderAdmin, messagePath + privateMessage.id)).status, 404);
+      assert.equal((await requestApi(null, '/admin/users')).status, 401);
+      assert.equal((await requestApi(cube, '/admin/users')).status, 403);
+      const pushEnabled = require('../dist/services/forumPush.service').forumPushEnabled;
+      const endpoints = ['test-push-device-one', 'test-push-device-two'];
+      await db.forumPushSubscription.createMany({
+        data: endpoints.map(endpoint => ({ endpoint, user_id: cube.id, p256dh: 'test-device-key', auth: 'test-device-auth' })),
+      });
+      try {
+        const listUsers = await requestApi(adminActor, '/admin/users');
+        assert.equal(listUsers.status, 200);
+        const accounts = await listUsers.json();
+        assert.equal(accounts.find(account => account.id === cube.id).forum_push_device_count, pushEnabled ? 2 : null);
+        assert.equal(accounts.find(account => account.id === other.id).forum_push_device_count, pushEnabled ? 0 : null);
+        assert.doesNotMatch(JSON.stringify(accounts), /test-push-device|test-device-key|test-device-auth/);
+      } finally {
+        await db.forumPushSubscription.deleteMany({ where: { endpoint: { in: endpoints } } });
+      }
     } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     // Pagination and public-safe liker identities cover both post kinds.
     await db.forumChatMessage.createMany({ data: Array.from({ length: 51 }, (_, i) => ({ room_id: room.id, author_id: cube.id, body: 'Page ' + i, created_at: new Date(Date.now() + i) })) });
     const pageOne = await chat.chatMessages(cube, room.id, 1), pageTwo = await chat.chatMessages(cube, room.id, 2);
     assert.equal(pageOne.messages.length, 50); assert.equal(pageTwo.messages.length, 2);
     assert.equal(new Set([...pageOne.messages, ...pageTwo.messages].map(row => row.id)).size, 52);
+    const anchoredPage = await chat.chatMessages(cube, room.id, 1, '', privateMessage.id);
+    assert.equal(anchoredPage.target_found, true);
+    assert.equal(anchoredPage.page, 2);
+    assert.equal(anchoredPage.messages[0].id, privateMessage.id);
     const likeTopic = await forum.createForumTopic(cube, { category_id: 'lounge', title: 'Liker list test', body: 'A public post for testing likes.' });
     const likeReply = await forum.createForumReply(other, likeTopic.id, { body: 'A public reply.' });
     await forum.likeForumPost(other, likeTopic.id, undefined, { liked: true });
@@ -457,6 +488,7 @@ async function main() {
     await require('./forumChatPins.cjs')({ db, chat, room, cube, other, adminActor });
     await require('./forumVisibility.cjs')({ db, forum, room, cube, other, staff, adminActor });
     await require('./forumCommunication.cjs')({ db, forum, chat, cube, other, staff });
+    await require('./forumPush.cjs')({ db, chat, cube, other, staff });
     await require('./forumMissionRooms.cjs')({ db, chat, cube, other, staff });
     await require('./forumReviewFixes.cjs')({ db, forum, chat, cube, other, staff });
     console.log('PASS: private room roles, API isolation, revocation races, cross-room isolation, history, pagination, safe identities and topic/reply liker lists.');

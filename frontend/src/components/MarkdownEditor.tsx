@@ -188,10 +188,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         <div className="flex gap-2"><button type="button" aria-label="Insert link" disabled={disabled} className="text-sm font-bold text-magenta" onClick={applyLink}>Insert link</button><button type="button" aria-label="Cancel link" onClick={closeLink}>Cancel</button></div>
       </div>}
       {/* Editor Toolbar Header */}
-      <div className="bg-gray-50 border-b border-gray-100 px-3.5 py-1.5 flex items-center justify-between gap-4 flex-wrap">
+      <div className="markdown-editor-toolbar bg-gray-50 border-b border-gray-100 px-3.5 py-1.5 flex items-center justify-between gap-4 flex-wrap">
         
         {/* Formatting Actions (only visible in write tab) */}
-        <div className={`flex items-center gap-1 transition-opacity duration-200 ${activeTab === 'write' ? 'opacity-100' : 'opacity-30 pointer-events-none'}`}>
+        <div className={`markdown-editor-formatting flex items-center gap-1 transition-opacity duration-200 ${activeTab === 'write' ? 'opacity-100' : 'opacity-30 pointer-events-none'}`}>
           <button
             type="button"
             onClick={() => insertMarkdown('**', '**')}

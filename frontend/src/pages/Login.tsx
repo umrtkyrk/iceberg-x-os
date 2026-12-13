@@ -13,13 +13,17 @@ export const Login: React.FC = () => {
   const { login, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const from = (location.state as { from?: { pathname: string; search?: string; hash?: string } } | null)?.from;
+  const destination = from && /^\/(?![\/\\])/.test(from.pathname)
+    ? `${from.pathname}${from.search || ''}${from.hash || ''}`
+    : '/dashboard';
 
-  // If already logged in, redirect to home
+  // Preserve deep links from the route guard, including the room query string.
   React.useEffect(() => {
     if (user) {
-      navigate('/dashboard', { replace: true });
+      navigate(destination, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, destination]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,8 +39,7 @@ export const Login: React.FC = () => {
       const data = await api.post('/auth/login', { email, password });
       login(data.token, data.user);
       
-      const origin = (location.state as any)?.from?.pathname || '/dashboard';
-      navigate(origin, { replace: true });
+      navigate(destination, { replace: true });
     } catch (err: any) {
       setError(err.message || 'Login failed. Please check your credentials.');
     } finally {

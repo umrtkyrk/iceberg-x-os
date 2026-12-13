@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { api } from '../utils/api';
+import { detachForumPush } from '../utils/forumPush';
 
 interface User {
   id: string;
@@ -59,6 +60,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    const activeToken = localStorage.getItem('iceberg_token');
+    if (activeToken) void detachForumPush(activeToken).catch(() => {});
     localStorage.removeItem('iceberg_token');
     setToken(null);
     setUser(null);

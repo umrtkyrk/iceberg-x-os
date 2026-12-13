@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "Iceberg X",
+  "short_name": "Iceberg X",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "/images/brand/iceberg-x-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/images/brand/iceberg-x-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

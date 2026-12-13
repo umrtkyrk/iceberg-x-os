@@ -10,6 +10,7 @@ import { forumMentionPeople } from '../services/forumNotifications.service';
 import { manageForumCategory } from '../services/forumCategory.service';
 import * as chatFiles from '../services/forumChatFiles.service';
 import * as chat from '../services/forumChat.service';
+import { pushConfig, pushSubscriptionStatus, removePushSubscription, savePushSubscription } from '../services/forumPush.service';
 import * as forum from '../services/forum.service';
 import { StorageService } from '../services/storage.service';
 
@@ -116,16 +117,25 @@ router.patch('/forum/reports/:id', handle(req => forum.resolveForumReport(req.us
 // Private chat endpoints share forum auth, feature flag, and write rate limiting.
 router.use('/forum/chat', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 router.get('/forum/chat/unread', handle(req => chat.chatUnread(req.user!)));
+router.get('/forum/chat/push', handle(async () => pushConfig()));
+router.post('/forum/chat/push/status', handle(req => pushSubscriptionStatus(req.user!.id, body(req))));
+router.put('/forum/chat/push/subscription', handle(req => savePushSubscription(req.user!.id, body(req))));
+router.post('/forum/chat/push/unsubscribe', handle(req => removePushSubscription(req.user!.id, body(req))));
 router.get('/forum/chat/rooms', handle(req => chat.listChatRooms(req.user!, forumPage(req.query.page))));
 router.get('/forum/chat/people', handle(req => chat.chatPeople(req.user!, req.query.q === undefined ? '' : forumText(req.query.q, 'Search', 1, 80), forumPage(req.query.page))));
 router.post('/forum/chat/rooms', handle(req => chat.createChatRoom(req.user!, body(req)), 201));
 router.get('/forum/chat/rooms/:id', handle(req => chat.chatRoomDetails(req.user!, req.params.id)));
 router.patch('/forum/chat/rooms/:id', handle(req => chat.updateChatRoom(req.user!, req.params.id, body(req))));
+router.put('/forum/chat/rooms/:id/push', handle(req => chat.setChatPushMuted(req.user!, req.params.id, body(req).muted)));
 router.delete('/forum/chat/rooms/:id', handle(req => chat.deleteChatRoom(req.user!, req.params.id)));
 router.post('/forum/chat/rooms/:id/members', handle(req => chat.addChatMembers(req.user!, req.params.id, body(req)), 201));
 router.patch('/forum/chat/rooms/:id/members/:userId', handle(req => chat.setChatMemberRole(req.user!, req.params.id, req.params.userId, body(req))));
 router.delete('/forum/chat/rooms/:id/members/:userId', handle(req => chat.removeChatMember(req.user!, req.params.id, req.params.userId)));
-router.get('/forum/chat/rooms/:id/messages', handle(req => chat.chatMessages(req.user!, req.params.id, forumPage(req.query.page), req.query.q === undefined ? '' : forumText(req.query.q, 'Search', 1, 100))));
+router.get('/forum/chat/rooms/:id/messages', handle(req => chat.chatMessages(
+  req.user!, req.params.id, forumPage(req.query.page),
+  req.query.q === undefined ? '' : forumText(req.query.q, 'Search', 1, 100),
+  req.query.message === undefined ? undefined : forumText(req.query.message, 'Message', 1, 100),
+)));
 router.post('/forum/chat/rooms/:id/messages', handle(req => chat.sendChatMessage(req.user!, req.params.id, body(req)), 201));
 const chatUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: chatFiles.CHAT_FILE_MAX_BYTES, files: 1 } });
 router.post('/forum/chat/rooms/:id/files', async (req: AuthenticatedRequest, res: Response) => {

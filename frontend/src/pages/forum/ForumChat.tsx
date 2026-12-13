@@ -11,6 +11,7 @@ import { MissionUpdatePanel } from './ForumMissionUpdate';
 import { TopicLinkPreview, forumLinkIn } from './ForumPostMenu';
 import { MissionTeamStrip, type MissionTeam } from './ForumMissionTeam';
 import { GroupInfo, PeoplePicker, RoomAvatar, personLabel, type GroupDetail, type Person } from './ForumGroupInfo';
+import { ForumPushControl } from './ForumPushControl';
 
 interface Room { id: string; name: string; updated_at: string; my_role: 'ADMIN' | 'MEMBER'; _count: { members: number };
   last_message: { created_at: string; body: string; deleted: boolean; author: { id: string; name: string } | null } | null }
@@ -19,6 +20,7 @@ interface Detail extends GroupDetail { mission_id?: string | null; mission_team?
 interface Attachment { id: string; original_name: string; byte_size: number }
 interface Message { id: string; body: string; created_at: string; pinned_at?: string | null; edited_at: string | null; deleted_at: string | null; author: Person | null;
   attachments: Attachment[]; poll?: Poll | null; reactions: { user_id: string; emoji: string }[]; read_by: string[]; read_all: boolean; reply_to: { id: string; body: string; deleted_at: string | null; author: { name: string } | null } | null }
+interface MessagePage { messages: Message[]; page: number; total: number; target_found?: boolean }
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const FILE_MAX = 10 * 1024 * 1024;
 const fileSize = (bytes: number) => bytes >= 1024 * 1024 ? (bytes / 1024 / 1024).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB';
@@ -26,6 +28,7 @@ function MessageText({ text }: { text: string }) { return <>{text.split(/(https?
 const base = '/forum/chat';
 const PANE_LIMITS = { left: [200, 480, 270], right: [220, 520, 300] } as const;
 const CHAT_MIN = 360;
+const COMPACT_ROOM = '(max-width: 960px)';
 type Pane = keyof typeof PANE_LIMITS;
 const paneKey = (side: Pane) => `forum-room-pane-${side}`;
 const storedPane = (side: Pane) => {
@@ -59,14 +62,24 @@ function PaneResizer({ side, width, setWidth, otherWidth, container }: { side: P
 }
 const listTime = (value: string) => { const date = new Date(value); return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : date.toLocaleDateString([], { day: 'numeric', month: 'short' }); };
 
+function flashMessage(node: HTMLElement | null, behavior: ScrollBehavior) {
+  if (!node) return;
+  node.scrollIntoView({ behavior, block: 'center' });
+  node.classList.add('is-flash');
+  window.setTimeout(() => node.classList.remove('is-flash'), 1600);
+}
+
 export function ForumChat({ userId, canPost, isCube = false }: { userId: string; canPost: boolean; isCube?: boolean }) {
   const [creating, setCreating] = useState(false);
   const [rooms, setRooms] = useState<Room[]>([]), [total, setTotal] = useState(0), [page, setPage] = useState(1);
   const [params, setParams] = useSearchParams(), urlRoom = params.get('room') || '';
   const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get('room') || ''), [detail, setDetail] = useState<Detail | null>(null);
   const [messages, setMessages] = useState<Message[]>([]), [messagePage, setMessagePage] = useState(1), [messageTotal, setMessageTotal] = useState(0);
+  const [locatedMessage, setLocatedMessage] = useState<{ id: string; page: number; found: boolean } | null>(null);
   const [name, setName] = useState(''), [description, setDescription] = useState(''), [members, setMembers] = useState<Person[]>([]), [body, setBody] = useState('');
   const [query, setQuery] = useState(''), [searchDraft, setSearchDraft] = useState(''), [searchOpen, setSearchOpen] = useState(false), [infoOpen, setInfoOpen] = useState(false);
+  const [compactRoom, setCompactRoom] = useState(() => window.matchMedia(COMPACT_ROOM).matches);
+  const infoDialog = useRef<HTMLDialogElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]), [uploading, setUploading] = useState(false);
   const [replyTo, setReplyTo] = useState<Message | null>(null), [editing, setEditing] = useState<Message | null>(null);
   const [reacting, setReacting] = useState(''), [deleting, setDeleting] = useState(''), [emojiOpen, setEmojiOpen] = useState(false);
@@ -82,6 +95,22 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
   const roomPath = `${base}/rooms/${encodeURIComponent(selected)}`;
   const refresh = () => setRevision(n => n + 1);
   const inRoom = !!selected && !creating;
+  const target = inRoom && selected === urlRoom ? params.get('message') || '' : '';
+  const locatedTarget = locatedMessage?.id === target ? locatedMessage : null;
+  const targetInList = locatedTarget?.found && messages.some(message => message.id === target);
+  const shownMessagePage = target ? locatedTarget?.page ?? 1 : messagePage;
+  const messageQuery = target ? '' : query;
+
+  useEffect(() => {
+    const media = window.matchMedia(COMPACT_ROOM);
+    const update = () => setCompactRoom(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  useLayoutEffect(() => {
+    if (compactRoom && infoOpen && infoDialog.current && !infoDialog.current.open) infoDialog.current.showModal();
+  }, [compactRoom, infoOpen, detail?.id]);
 
   // An open room fills the rest of the window, so the board, chat and side panel are visible without page scrolling.
   useLayoutEffect(() => {
@@ -91,16 +120,32 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
     fit(); window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   }, [inRoom, !!detail?.mission_id]); // the mission banner above the workspace changes its top
+  useLayoutEffect(() => {
+    if (!targetInList) return;
+    const node = document.getElementById(`room-msg-${target}`);
+    node?.focus({ preventScroll: true });
+    flashMessage(node, 'auto');
+  }, [target, targetInList, locatedTarget?.page]);
+
   const clearDraft = () => { setBody(''); setReplyTo(null); setEditing(null); setEmojiOpen(false); lastTyped.current = 0; };
+  const changeMessagePage = (nextPage: number) => {
+    setMessagePage(nextPage);
+    if (!params.has('message')) return;
+    setLocatedMessage(null);
+    const next = new URLSearchParams(params);
+    next.delete('message');
+    setParams(next, { replace: true });
+  };
   const choose = (id: string) => {
     if (uploadingRef.current) return;
     for (const file of pendingFiles.current) void api.delete(`${base}/rooms/${selected}/files/${file.id}`).catch(() => {});
-    setAttachments([]); setDetail(null); setMessages([]); clearDraft(); setSelected(id); setMessagePage(1); setCreating(false); setError('');
+    setAttachments([]); setDetail(null); setMessages([]); clearDraft(); setSelected(id); setMessagePage(1); setLocatedMessage(null); setCreating(false); setError('');
     setQuery(''); setSearchDraft(''); setSearchOpen(false); setInfoOpen(false); setDeleting(''); setReacting(''); readMessage.current = null; acknowledgedRead.current = null;
     // Keep the open room in the URL, so the browser back button returns to the group list.
     if ((new URLSearchParams(window.location.search).get('room') || '') !== id) {
       const next = new URLSearchParams(window.location.search);
       if (id) next.set('room', id); else next.delete('room');
+      next.delete('message');
       setParams(next);
     }
   };
@@ -109,6 +154,10 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
     if (urlRoom !== selected) choose(urlRoom);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlRoom]);
+  useEffect(() => {
+    if (!target) return;
+    setQuery(''); setSearchDraft(''); setSearchOpen(false);
+  }, [target]);
   useEffect(() => {
     if (inRoom) return;
     let current = true, running = false;
@@ -125,17 +174,26 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
   useEffect(() => {
     if (!selected) return;
     let current = true, running = false;
+    readMessage.current = null;
     const load = async () => {
       if (running) return; running = true;
       try {
         const next = await api.get<Detail>(roomPath);
-        const data = await api.get(`${roomPath}/messages?${new URLSearchParams({ page: String(messagePage), ...(query ? { q: query } : {}) })}`);
+        const search = new URLSearchParams({ page: String(messagePage) });
+        if (messageQuery) search.set('q', messageQuery);
+        if (target) search.set('message', target);
+        const data = await api.get<MessagePage>(`${roomPath}/messages?${search}`);
         if (current) {
           const list = messageList.current;
           const atBottom = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 100;
           setDetail(next); setMessages(data.messages); setMessageTotal(data.total);
-          readMessage.current = !query && messagePage === 1 ? data.messages.at(-1)?.id || null : null;
-          if (atBottom && messagePage === 1) window.setTimeout(() => { const node = messageList.current; if (node) node.scrollTop = node.scrollHeight; }, 0);
+          if (target) setLocatedMessage({ id: target, page: data.page, found: !!data.target_found });
+          readMessage.current = target && data.target_found ? target
+            : !messageQuery && data.page === 1 ? data.messages.at(-1)?.id || null : null;
+          if (atBottom && data.page === 1 && !data.target_found) window.setTimeout(() => {
+            const node = messageList.current;
+            if (current && node) node.scrollTop = node.scrollHeight;
+          }, 0);
         }
       } catch (err) {
         if (!current) return;
@@ -147,7 +205,7 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
     };
     void load(); const timer = window.setInterval(load, 3000);
     return () => { current = false; window.clearInterval(timer); };
-  }, [selected, messagePage, revision, userId, query]);
+  }, [selected, messagePage, revision, userId, messageQuery, target]);
   useEffect(() => {
     if (!selected) return;
     let current = true, running = false;
@@ -174,10 +232,10 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
     setName(''); setDescription(''); setMembers([]); setPage(1); choose(room.id);
   }); };
   const send = (event: FormEvent) => { event.preventDefault(); void mutate(async () => {
-    if (pollDraft) { await api.post(`${roomPath}/messages`, { poll: pollPayload(pollDraft), reply_to_id: replyTo?.id }); setPollDraft(null); setReplyTo(null); setMessagePage(1); setQuery(''); setSearchDraft(''); return; }
+    if (pollDraft) { await api.post(`${roomPath}/messages`, { poll: pollPayload(pollDraft), reply_to_id: replyTo?.id }); setPollDraft(null); setReplyTo(null); changeMessagePage(1); setQuery(''); setSearchDraft(''); return; }
     if (editing) await api.patch(`${roomPath}/messages/${editing.id}`, { body });
     else await api.post(`${roomPath}/messages`, { body, attachment_ids: attachments.map(file => file.id), reply_to_id: replyTo?.id });
-    setAttachments([]); clearDraft(); if (editing && draftBeforeEdit.current) setBody(draftBeforeEdit.current); draftBeforeEdit.current = null; setMessagePage(1); setQuery(''); setSearchDraft('');
+    setAttachments([]); clearDraft(); if (editing && draftBeforeEdit.current) setBody(draftBeforeEdit.current); draftBeforeEdit.current = null; changeMessagePage(1); setQuery(''); setSearchDraft('');
   }); };
   const uploadFiles = async (files: File[]) => {
     if (uploadingRef.current || pending.current || !files.length) return;
@@ -210,9 +268,14 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
   const canSend = canPost && !!detail?.can_send;
   const cancelCompose = () => { if (editing) { clearDraft(); setBody(draftBeforeEdit.current || ''); draftBeforeEdit.current = null; } else setReplyTo(null); };
   const errorBox = error && <p className="talk-chat-error" role="alert">{error}<button type="button" className="talk-pill" onClick={() => { setError(''); refresh(); }}>Dismiss</button></p>;
+  const closeInfo = () => {
+    if (infoDialog.current?.open) infoDialog.current.close();
+    else setInfoOpen(false);
+  };
+  const groupInfo = detail && infoOpen && <GroupInfo key={detail.id} room={detail} userId={userId} canPost={canPost} onClose={closeInfo} onChanged={refresh} onLeft={() => choose('')}/>;
 
   if (inRoom) return <section className="talk-private-chat is-room">
-    <div className="talk-room-mission">
+    <div className={`talk-room-mission ${detail?.mission_id ? '' : 'is-navigation-only'}`}>
       <button type="button" className="talk-room-back" disabled={locked} onClick={() => choose('')}><ArrowLeft size={14}/>All groups</button>
       {detail?.mission_id && <><Link to={`/missions/${encodeURIComponent(detail.mission_id)}`}>Open mission →</Link><span>Membership follows mission assignments.</span></>}
     </div>
@@ -224,7 +287,7 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
       <article className="talk-room-chat" aria-label="Group conversation">
         <header className="talk-room-chat-head">
           <button type="button" className="talk-room-icon-btn" disabled={locked} aria-label="Back to groups" onClick={() => choose('')}><ArrowLeft size={18}/></button>
-          <button type="button" className="talk-room-head-info" aria-label="Open group info" aria-expanded={infoOpen} onClick={() => setInfoOpen(!infoOpen)}>
+          <button type="button" className="talk-room-head-info" aria-label="Open group info" aria-haspopup={compactRoom ? 'dialog' : undefined} aria-expanded={infoOpen} disabled={!detail} onClick={() => setInfoOpen(!infoOpen)}>
             <RoomAvatar name={detail?.name || '?'}/>
             <span className="talk-room-title"><strong>{detail?.name || 'Loading group…'}</strong>
               <small>{detail?.typing.length ? <span className="is-typing">{detail.typing.map(person => person.name.split(' ')[0]).join(', ')} {detail.typing.length === 1 ? 'is' : 'are'} typing…</span> : detail?.mission_team ? <MissionTeamStrip team={detail.mission_team} userId={userId}/> : detail ? detail.members.map(person => person.id === userId ? 'You' : person.name.split(' ')[0]).join(', ') : ''}</small></span>
@@ -235,8 +298,7 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
           const pins = detail.pinned!, pin = pins[pinIndex % pins.length];
           // Tapping the bar jumps to the pinned message and then shows the next pin, like WhatsApp.
           const jump = () => {
-            const node = document.getElementById(`room-msg-${pin.id}`);
-            if (node) { node.scrollIntoView({ behavior: 'smooth', block: 'center' }); node.classList.add('is-flash'); window.setTimeout(() => node.classList.remove('is-flash'), 1600); }
+            flashMessage(document.getElementById(`room-msg-${pin.id}`), 'smooth');
             setPinIndex(index => (index + 1) % pins.length);
           };
           return <button type="button" className="talk-room-pinned" onClick={jump} aria-label={`Pinned message ${pinIndex % pins.length + 1} of ${pins.length}: ${pin.body}. Show in chat`}>
@@ -245,20 +307,22 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
             <span><strong>{pin.author?.name || 'Former member'}</strong><small>{pin.body || 'Message'}</small></span>
           </button>;
         })()}
-        {(searchOpen || query) && <form className="talk-room-search" role="search" onSubmit={e => { e.preventDefault(); setQuery(searchDraft.trim()); setMessagePage(1); setMessages([]); readMessage.current = null; }}>
-          <Search size={15} aria-hidden="true"/><label className="sr-only" htmlFor="room-search">Search this group</label>
-          <input id="room-search" type="search" autoFocus value={searchDraft} maxLength={100} onChange={e => setSearchDraft(e.target.value)} placeholder="Search messages…"/>
+        {(searchOpen || query) && <form className="talk-room-search" role="search" onSubmit={e => { e.preventDefault(); setQuery(searchDraft.trim()); changeMessagePage(1); setMessages([]); readMessage.current = null; }}>
+          <label className="talk-room-search-field"><Search size={15} aria-hidden="true"/><span className="sr-only">Search this group</span>
+            <input type="search" autoFocus value={searchDraft} maxLength={100} onChange={e => setSearchDraft(e.target.value)} placeholder="Search messages…"/>
+          </label>
           {query && <span className="talk-room-search-count">{messageTotal} {messageTotal === 1 ? 'match' : 'matches'}</span>}
           {query && <button type="button" className="talk-pill" onClick={() => { setQuery(''); setSearchDraft(''); setMessagePage(1); setSearchOpen(false); }}>Clear</button>}
         </form>}
         {errorBox}
+        {locatedTarget?.found === false && <p className="talk-room-empty" role="status">The linked message is no longer available.</p>}
         {!detail ? <p className="talk-room-empty is-center" role="status">Loading group…</p> : <>
           <ol className="talk-chat-messages" ref={messageList}>
             <li className="talk-room-notice"><Lock size={12}/>Messages, files, tasks and links in this group are stored encrypted. Only its members can read them.</li>
-            {messagePage * 50 < messageTotal && <li className="talk-room-older"><button type="button" className="talk-pill" onClick={() => { setMessages([]); setMessagePage(messagePage + 1); }}>Load older messages</button></li>}
+            {shownMessagePage * 50 < messageTotal && <li className="talk-room-older"><button type="button" className="talk-pill" onClick={() => { setMessages([]); changeMessagePage(shownMessagePage + 1); }}>Load older messages</button></li>}
             {messages.map(message => {
               const own = message.author?.id === userId;
-              return <li key={message.id} id={`room-msg-${message.id}`} className={`talk-room-message ${own ? 'is-own' : ''} ${own && message.read_all ? 'is-seen' : ''}`}>
+              return <li key={message.id} id={`room-msg-${message.id}`} tabIndex={message.id === target ? -1 : undefined} className={`talk-room-message ${own ? 'is-own' : ''} ${own && message.read_all ? 'is-seen' : ''}`}>
                 {!own && <RoomAvatar name={message.author?.name || '?'} size="sm"/>}
                 <div className="talk-room-bubble">
                   {!own && <strong className="talk-room-author">{message.author?.name || 'Former member'}</strong>}
@@ -287,10 +351,10 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
               </li>;
             })}
             {!messageTotal && <li className="talk-room-empty is-center">{query ? 'No matching messages.' : 'No messages yet. Say hello to the group.'}</li>}
-            {messagePage > 1 && <li className="talk-room-older"><button type="button" className="talk-pill" onClick={() => { setMessages([]); setMessagePage(messagePage - 1); }}>Back to newer messages</button></li>}
+            {shownMessagePage > 1 && <li className="talk-room-older"><button type="button" className="talk-pill" onClick={() => { setMessages([]); changeMessagePage(shownMessagePage - 1); }}>Back to newer messages</button></li>}
           </ol>
           <p className="talk-chat-typing sr-only" role="status">{detail.typing.length ? `${detail.typing.map(person => person.name).join(', ')} ${detail.typing.length === 1 ? 'is' : 'are'} typing…` : ''}</p>
-          {updateOpen && <MissionUpdatePanel roomPath={roomPath} canShare={canSend} onClose={() => setUpdateOpen(false)} onPosted={shared => { setUpdateOpen(false); setNotice(shared ? 'Update posted and shared in this group.' : 'Update posted to your mission.'); window.setTimeout(() => setNotice(''), 4000); if (shared) { setMessagePage(1); refresh(); } }}/>}
+          {updateOpen && <MissionUpdatePanel roomPath={roomPath} canShare={canSend} onClose={() => setUpdateOpen(false)} onPosted={shared => { setUpdateOpen(false); setNotice(shared ? 'Update posted and shared in this group.' : 'Update posted to your mission.'); window.setTimeout(() => setNotice(''), 4000); if (shared) { changeMessagePage(1); refresh(); } }}/>}
           {notice && <p className="talk-update-notice" role="status">{notice}</p>}
           {canSend ? <form onSubmit={send} className="talk-chat-composer">
             {(replyTo || editing) && <div className="talk-chat-reply is-draft"><div><strong>{editing ? 'Editing your message' : `Replying to ${replyTo?.author?.name || 'Former member'}`}</strong><p>{(editing || replyTo)?.body.slice(0, 160) || 'Attachment'}</p></div><button type="button" className="talk-room-icon-btn" aria-label={`Cancel ${editing ? 'edit' : 'reply'}`} onClick={cancelCompose}><X size={16}/></button></div>}
@@ -299,12 +363,13 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
             {pollDraft && <PollEditor idPrefix="room-poll" value={pollDraft} disabled={locked} onChange={setPollDraft} onRemove={() => setPollDraft(null)}/>}
             {emojiOpen && <div className="talk-chat-emoji" role="group" aria-label="Choose an emoji" onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setEmojiOpen(false); textarea.current?.focus(); } }}>{EMOJIS.map(([emoji, label]) => <button type="button" key={label} aria-label={`Insert ${label} emoji`} disabled={locked} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
             <div className="talk-room-composer-row">
-              <button type="button" className={`talk-room-icon-btn ${emojiOpen ? 'is-on' : ''}`} disabled={locked} aria-label="Add emoji to message" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(!emojiOpen)}><Smile size={19}/></button>
-              <button type="button" className="talk-room-icon-btn" disabled={locked || !!editing || !!pollDraft || attachments.length >= 5} aria-label="Attach files (10 MB each, up to 5)" title="10 MB per file · up to 5 files" onClick={() => fileInput.current?.click()}><Paperclip size={18}/></button>
-              <button type="button" className={`talk-room-icon-btn ${pollDraft ? 'is-on' : ''}`} disabled={locked || !!editing || attachments.length > 0} aria-label="Create a poll" aria-expanded={!!pollDraft} title="Poll" onClick={() => { setPollDraft(pollDraft ? null : emptyPoll()); setEmojiOpen(false); setUpdateOpen(false); }}><BarChart3 size={18}/></button>
-              {isCube && <button type="button" className={`talk-room-icon-btn ${updateOpen ? 'is-on' : ''}`} disabled={locked || !!editing} aria-label="Post a mission update" aria-expanded={updateOpen} title="Mission update" onClick={() => { setUpdateOpen(!updateOpen); setPollDraft(null); setEmojiOpen(false); }}><TrendingUp size={18}/></button>}
-              <label className="sr-only" htmlFor="room-message">Message</label>
-              {pollDraft ? <p className="talk-poll-ready" role="status">{pollProblem(pollDraft) || 'Poll ready to send'}</p> : <textarea id="room-message" ref={textarea} required={!attachments.length && !editing?.attachments.length} maxLength={5000} rows={1} value={body} readOnly={locked} aria-disabled={locked} placeholder={uploading ? 'Uploading file…' : 'Write a message…'}
+              <div className="talk-room-composer-tools" role="group" aria-label="Message tools">
+                <button type="button" className={`talk-room-icon-btn ${emojiOpen ? 'is-on' : ''}`} disabled={locked} aria-label="Add emoji to message" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(!emojiOpen)}><Smile size={19}/></button>
+                <button type="button" className="talk-room-icon-btn" disabled={locked || !!editing || !!pollDraft || attachments.length >= 5} aria-label="Attach files (10 MB each, up to 5)" title="10 MB per file · up to 5 files" onClick={() => fileInput.current?.click()}><Paperclip size={18}/></button>
+                <button type="button" className={`talk-room-icon-btn ${pollDraft ? 'is-on' : ''}`} disabled={locked || !!editing || attachments.length > 0} aria-label="Create a poll" aria-expanded={!!pollDraft} title="Poll" onClick={() => { setPollDraft(pollDraft ? null : emptyPoll()); setEmojiOpen(false); setUpdateOpen(false); }}><BarChart3 size={18}/></button>
+                {isCube && <button type="button" className={`talk-room-icon-btn ${updateOpen ? 'is-on' : ''}`} disabled={locked || !!editing} aria-label="Post a mission update" aria-expanded={updateOpen} title="Mission update" onClick={() => { setUpdateOpen(!updateOpen); setPollDraft(null); setEmojiOpen(false); }}><TrendingUp size={18}/></button>}
+              </div>
+              {pollDraft ? <p className="talk-poll-ready" role="status">{pollProblem(pollDraft) || 'Poll ready to send'}</p> : <textarea id="room-message" aria-label="Message" ref={textarea} required={!attachments.length && !editing?.attachments.length} maxLength={5000} rows={1} value={body} readOnly={locked} aria-disabled={locked} placeholder={uploading ? 'Uploading file…' : 'Write a message…'}
                 onChange={e => { setBody(e.target.value); lastTyped.current = Date.now(); }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!locked && (body.trim() || attachments.length)) void send(e); } }}/>}
               <button onMouseDown={e => e.preventDefault()} className="talk-room-send" disabled={locked || (pollDraft ? !!pollProblem(pollDraft) : (!body.trim() && !attachments.length && !editing?.attachments.length))} aria-label={editing ? 'Save changes' : pollDraft ? 'Send poll' : 'Send message'}>{editing ? <Check size={18}/> : <Send size={17}/>}</button>
             </div>
@@ -314,12 +379,15 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
         </>}
       </article>
       <PaneResizer side="right" width={rightWidth} setWidth={setRightWidth} otherWidth={leftWidth} container={workspace}/>
-      <aside className="talk-room-side is-right" aria-label={infoOpen ? 'Group info' : 'GitHub activity'}>
-        {detail && (infoOpen
-          ? <GroupInfo key={detail.id} room={detail} userId={userId} canPost={canPost} onClose={() => setInfoOpen(false)} onChanged={refresh} onLeft={() => choose('')}/>
+      <aside className="talk-room-side is-right" aria-label={!compactRoom && infoOpen ? 'Group info' : 'GitHub activity'}>
+        {detail && (!compactRoom && infoOpen
+          ? groupInfo
           : <RoomGithub key={detail.id} roomPath={roomPath} repos={detail.github_repos || (detail.github_repo ? [detail.github_repo] : [])} canPost={canPost} onChanged={refresh}/>)}
       </aside>
     </div>
+    {compactRoom && groupInfo && <dialog ref={infoDialog} className="talk-room-info-dialog" aria-label="Group info" onClose={() => setInfoOpen(false)}>
+      {groupInfo}
+    </dialog>}
   </section>;
 
   return <section className="talk-private-chat">
@@ -327,6 +395,7 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
       {!creating && canPost && <button type="button" className="talk-btn is-primary" disabled={locked} onClick={() => { setCreating(true); setMembers([]); setName(''); setDescription(''); setError(''); }}><Plus size={16}/>New group</button>}
     </header>
     {errorBox}
+    {!creating && <ForumPushControl key={userId} userId={userId}/>}
     {creating ? <form className="talk-card talk-form talk-group-create" onSubmit={create}>
       <h2>New group</h2>
       <label>Group name<input required maxLength={80} value={name} disabled={locked} onChange={e => setName(e.target.value)} placeholder="e.g. Team Orion"/></label>
