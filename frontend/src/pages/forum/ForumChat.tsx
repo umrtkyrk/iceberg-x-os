@@ -1,7 +1,7 @@
 import { PhotoGallery } from '../../components/PhotoGallery';
 import { VoiceRecorder, VoicePlayback, isVoiceFile } from './ForumVoice';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { ArrowLeft, BarChart3, TrendingUp, Pin, Check, CheckCheck, Lock, Paperclip, Plus, Search, Send, Smile, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, TrendingUp, Pin, Check, CheckCheck, Download, Lock, Paperclip, Plus, Search, Send, Smile, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../utils/api';
 import { ChatUnreadBadge, useChatUnread } from './ForumChatUnread';
@@ -19,7 +19,7 @@ interface Room { id: string; name: string; updated_at: string; my_role: 'ADMIN' 
 interface Detail extends GroupDetail { mission_id?: string | null; mission_team?: MissionTeam | null; typing: { id: string; name: string }[]; github_repo?: string | null; github_repos?: string[];
   pinned?: { id: string; body: string; created_at: string; author: { id: string; name: string } | null }[]; tasks?: RoomTask[]; links?: RoomLink[] }
 // Fetch only visible slides through the authenticated room endpoint, never a public upload.
-function RoomPhoto({ path, name }: { path: string; name: string }) {
+function RoomPhoto({ path, name, download, locked }: { path: string; name: string; download: () => void; locked: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState('');
   const [failed, setFailed] = useState(false);
@@ -44,16 +44,29 @@ function RoomPhoto({ path, name }: { path: string; name: string }) {
     };
   }, [path, name]);
   return <div className="talk-room-photo" ref={container}>
+    <button type="button" className="talk-photo-download" aria-label={'Download ' + name} title={'Download ' + name} onClick={download} disabled={locked}><Download size={17}/></button>
     {failed ? 'Preview unavailable' : src ? <img src={src} alt={name} onError={() => setFailed(true)}/> : 'Loading photo…'}
   </div>;
 }
 
-function RoomGallery({ files, roomPath }: { files: Attachment[]; roomPath: string }) {
-  const photos = files.filter(file => /\.(png|jpe?g|gif|webp)$/i.test(file.original_name));
-  if (photos.length < 2) return null;
-  return <PhotoGallery key={photos.map(file => file.id).join('|')} slides={photos.map(file =>
-    <RoomPhoto key={file.id} path={roomPath + '/files/' + encodeURIComponent(file.id)} name={file.original_name}/>
-  )}/>;
+function RoomAttachments({ files, roomPath, download, locked }: {
+  files: Attachment[]; roomPath: string; download: (file: Attachment) => void; locked: boolean;
+}) {
+  const isPhoto = (file: Attachment) => /\.(png|jpe?g|gif|webp)$/i.test(file.original_name);
+  const photos = files.filter(isPhoto);
+  const others = files.filter(file => !isPhoto(file));
+  const path = (file: Attachment) => roomPath + '/files/' + encodeURIComponent(file.id);
+  return <>
+    {photos.length > 0 && <PhotoGallery key={photos.map(file => file.id).join('|')} slides={photos.map(file =>
+      <RoomPhoto key={file.id} path={path(file)} name={file.original_name} locked={locked} download={() => download(file)}/>
+    )}/>}
+    {others.length > 0 && <ul className="talk-chat-files">{others.map(file => <li key={file.id}>
+      {isVoiceFile(file.original_name) && <VoicePlayback path={path(file)} name={file.original_name}/>}
+      <button type="button" className="talk-chat-file" disabled={locked} onClick={() => download(file)}>
+        <Paperclip size={14}/> {file.original_name} <small>{fileSize(file.byte_size)} · Download</small>
+      </button>
+    </li>)}</ul>}
+  </>;
 }
 
 interface Attachment { id: string; original_name: string; byte_size: number }
@@ -279,12 +292,22 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
   const uploadFiles = async (files: File[]) => {
     if (uploadingRef.current || pending.current || !files.length) return;
     if (files.length + attachments.length > 5) { setError('Attach up to five files per message.'); return; }
-    if (files.some(file => !file.size || file.size > FILE_MAX)) { setError('Each file must be non-empty and no larger than 10 MB.'); return; }
     uploadingRef.current = true; setUploading(true); setError('');
     try {
-      for (const file of files) { const form = new FormData(); form.append('file', file); const uploaded = await api.post<Attachment>(`${roomPath}/files`, form); setAttachments(old => [...old, uploaded]); }
-    } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed.'); }
-    finally { uploadingRef.current = false; setUploading(false); }
+      const errors: string[] = [];
+      for (const file of files) {
+        try {
+          if (!file.size || file.size > FILE_MAX) throw new Error('Choose a non-empty file up to 10 MB.');
+          const form = new FormData();
+          form.append('file', file);
+          const uploaded = await api.post<Attachment>(roomPath + '/files', form);
+          setAttachments(old => [...old, uploaded]);
+        } catch (err) {
+          errors.push(file.name + ': ' + (err instanceof Error ? err.message : 'Upload failed.'));
+        }
+      }
+      if (errors.length) setError('Not attached: ' + errors.join(' · '));
+    } finally { uploadingRef.current = false; setUploading(false); }
   };
   const download = (file: Attachment) => void mutate(async () => {
     const { blob } = await api.downloadBlob(`${roomPath}/files/${encodeURIComponent(file.id)}`);
@@ -370,8 +393,7 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
                     {message.body && <p><MessageText text={message.body}/></p>}
                     {(() => { const link = forumLinkIn(message.body); return link && <TopicLinkPreview topicId={link.topic} replyId={link.reply}/>; })()}
                     {message.poll && <PollCard poll={message.poll} busy={locked} canVote={canPost} onVote={option_ids => void mutate(async () => { await api.put(`${roomPath}/messages/${message.id}/poll/vote`, { option_ids }); })}/>}
-                    {message.attachments.length > 1 && <RoomGallery files={message.attachments} roomPath={roomPath}/>}
-                    {!!message.attachments.length && <ul className="talk-chat-files">{message.attachments.map(file => <li key={file.id}>{isVoiceFile(file.original_name) && <VoicePlayback path={`${roomPath}/files/${encodeURIComponent(file.id)}`} name={file.original_name}/>}<button type="button" className="talk-chat-file" disabled={locked} onClick={() => download(file)}><Paperclip size={14}/> {file.original_name} <small>{fileSize(file.byte_size)} · Download</small></button></li>)}</ul>}
+                    {!!message.attachments.length && <RoomAttachments files={message.attachments} roomPath={roomPath} locked={locked} download={download}/>}
                     {!!message.reactions.length && <div className="talk-chat-reactions">{[...new Set(message.reactions.map(row => row.emoji))].map(emoji => <button type="button" className="talk-pill" key={emoji} disabled={locked || !canPost} aria-pressed={message.reactions.some(row => row.user_id === userId && row.emoji === emoji)} title={message.reactions.filter(row => row.emoji === emoji).map(row => memberName(row.user_id)).join(', ')} onClick={() => reaction(message, emoji)}>{emoji} {message.reactions.filter(row => row.emoji === emoji).length}</button>)}</div>}
                   </>}
                   <div className="talk-room-bubble-foot">

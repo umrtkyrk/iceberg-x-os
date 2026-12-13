@@ -69,6 +69,7 @@ function editorHarness(initial, options = {}) {
   return { get value() { return stored; }, field,
     click(label) { const node = nodes.find(n => n.type === 'button' && (n.props['aria-label'] === label || n.children.some(c => c?.type === 'span' && c.children.includes(label)))); assert.ok(node, label); node.props.onClick(); render(); },
     fill(label, value) { const node = nodes.find(n => n.type === 'input' && n.props['aria-label'] === label); assert.ok(node, label); node.props.onChange({ target: { value } }); render(); },
+    alertText() { return nodes.find(n => n.props.role === 'alert')?.children.join('') || ''; },
     async attach(files) {
       const picker = nodes.find(n => n.type === 'input' && n.props.type === 'file');
       assert.equal(picker.props.multiple, true);
@@ -232,6 +233,32 @@ test('multi-select keeps existing attachments and appends new photos in picker o
   assert.equal(editor.value, joinImages('Caption', photos));
   editor.click('Preview');
   assert.ok(editor.has('ForumPhotos'));
+});
+
+test('a failed image does not interrupt the batch and the editor names the failed file', async () => {
+  const path = '/uploads/forum/11111111-1111-1111-1111-111111111111.png';
+  const editor = editorHarness('Caption', { onUploadImage: async file => {
+    if (file.name === 'bad.png') throw new Error('Upload failed');
+    return '![' + file.name + '](' + path + ')';
+  } });
+  await editor.attach(['one.png', 'bad.png', 'three.png'].map(name => ({ name })));
+  assert.deepEqual(forumGallery(editor.value).photos.map(p => p.alt), ['one.png', 'three.png']);
+  assert.match(editor.alertText(), /bad\.png/);
+});
+
+test('oversize selections are rejected before any upload, including previously attached images', async () => {
+  const photo = '![test](/uploads/forum/11111111-1111-1111-1111-111111111111.png)';
+  let calls = 0;
+  const editor = editorHarness(joinImages('Hi', [photo]), { onUploadImage: async () => { calls++; return photo; } });
+  await editor.attach(Array(50).fill({ name: 'file.png' }));
+  assert.equal(calls, 0);
+  assert.match(editor.alertText(), /9 slots left/);
+  await editor.attach(Array(9).fill({ name: 'file.png' }));
+  assert.equal(calls, 9);
+  assert.equal(splitImages(editor.value).images.length, 10);
+  await editor.attach([{ name: 'extra.png' }]);
+  assert.equal(calls, 9);
+  assert.match(editor.alertText(), /0 slots left/);
 });
 
 test('attached images stay out of the typed text and round-trip exactly', () => {

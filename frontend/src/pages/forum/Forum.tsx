@@ -95,9 +95,10 @@ function Markdown({ text }: { text: string }) {
 
 function FeedPhotos({ topic }: { topic: Topic }) {
   const gallery = forumGallery(topic.body);
-  if (gallery) return <ForumPhotos photos={gallery.photos}/>;
+  const topicUrl = '/forum?topic=' + encodeURIComponent(topic.id);
+  if (gallery) return <ForumPhotos photos={gallery.photos} topicUrl={topicUrl}/>;
   const cover = firstForumImage(topic.body);
-  return cover && <Link className="talk-feed-image" to={'/forum?topic=' + encodeURIComponent(topic.id)} tabIndex={-1} aria-hidden="true"><img src={cover.src} alt="" loading="lazy"/></Link>;
+  return cover && <Link className="talk-feed-image" to={topicUrl} tabIndex={-1} aria-hidden="true"><img src={cover.src} alt="" loading="lazy"/></Link>;
 }
 
 export default function Forum() {

@@ -4,7 +4,7 @@ import { Bold, Italic, Heading3, List, Code, Link as LinkIcon, Eye, Edit3, Image
 import { MentionTextarea } from './MentionTextarea';
 import { MentionAwareLink, decodeMentions, encodeMentions, type MentionMap } from '../utils/mentions';
 import { ForumPhotos } from './PhotoGallery';
-import { forumGallery, FORUM_IMAGE_TYPES, ForumImage, imageParts, isForumImage, joinImages, splitImages } from '../utils/forumImages';
+import { countForumImages, MAX_FORUM_IMAGES, forumGallery, FORUM_IMAGE_TYPES, ForumImage, imageParts, isForumImage, joinImages, splitImages } from '../utils/forumImages';
 import { getAssetUrl } from '../utils/assets';
 
 export const EMOJIS = [
@@ -73,6 +73,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   // Validates the complete proposed body; a person's message is never shortened to fit.
   const commit = (text: string, nextImages: string[]) => {
     const next = joinImages(mentions ? encodeMentions(text, known.current) : text, nextImages);
+    if (onUploadImage && countForumImages(next) > Math.max(MAX_FORUM_IMAGES, countForumImages(storedValue))) {
+      setLengthError('Attach up to ' + MAX_FORUM_IMAGES + ' images per post or reply.');
+      return false;
+    }
     if (maxLength !== undefined && next.length > maxLength) {
       // A picker registers the proposed name before calling onChange. Roll it back too.
       known.current = new Map();
@@ -99,12 +103,17 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   const latest = useRef({ images, value, commit });
   latest.current = { images, value, commit };
   const preview = activeTab === 'preview' && onUploadImage ? forumGallery(storedValue) : null;
-  const removeImage = (index: number) => { commit(value, images.filter((_, i) => i !== index)); textareaRef.current?.focus(); };
+  const removeImage = (index: number) => { setUploadError(''); commit(value, images.filter((_, i) => i !== index)); textareaRef.current?.focus(); };
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
 
   const addImages = async (files: File[]) => {
     if (!onUploadImage || uploading || !files.length) return;
+    const remaining = Math.max(0, MAX_FORUM_IMAGES - countForumImages(storedValue));
+    if (files.length > remaining) {
+      setUploadError('Up to ' + MAX_FORUM_IMAGES + ' images per post or reply. ' + remaining + ' slots left. No new images were uploaded.');
+      return;
+    }
     const input = fileInput.current;
     const form = input?.form;
     const waitForImages = (event: Event) => {
@@ -115,20 +124,27 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     setUploading(true);
     setUploadError('');
     try {
+      const errors: string[] = [];
       for (const file of files) {
         if (input !== fileInput.current) return;
-        const markdown = await onUploadImage(file);
-        if (input !== fileInput.current) return;
-        const draft = latest.current;
-        const next = [...draft.images, markdown];
-        if (!draft.commit(textareaRef.current?.value ?? draft.value, next)) return;
-        draft.images = next;
+        try {
+          const markdown = await onUploadImage(file);
+          if (input !== fileInput.current) return;
+          const draft = latest.current;
+          const next = [...draft.images, markdown];
+          if (draft.commit(textareaRef.current?.value ?? draft.value, next)) {
+            draft.images = next;
+          } else {
+            errors.push(file.name + ': post limit exceeded.');
+          }
+        } catch (error) {
+          errors.push(file.name + ': ' + (error instanceof Error ? error.message : 'Upload failed.'));
+        }
       }
+      if (errors.length) setUploadError('Not attached: ' + errors.join(' · '));
       if (input && (document.activeElement === document.body || document.activeElement === input)) {
         textareaRef.current?.focus({ preventScroll: true });
       }
-    } catch (error) {
-      setUploadError(error instanceof Error ? error.message : 'The image could not be uploaded.');
     } finally {
       form?.removeEventListener('submit', waitForImages);
       setUploading(false);
@@ -283,7 +299,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               onClick={() => fileInput.current?.click()}
               disabled={disabled || uploading}
               className="p-1.5 hover:bg-gray-200/60 rounded text-gray-500 hover:text-gray-900 transition-colors"
-              title="Add images (PNG, JPEG, WEBP or GIF, up to 5 MB each). You can also paste images."
+              title={'Add up to ' + MAX_FORUM_IMAGES + ' images (PNG, JPEG, WEBP or GIF, up to 5 MB each).'}
               aria-label="Add image"
             >
               {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImagePlus className="w-3.5 h-3.5" />}
@@ -330,7 +346,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         </div>
       </div>
 
-      {(uploading || uploadError) && <p role="status" className={`px-3.5 py-1.5 text-[11px] font-semibold border-b border-gray-100 ${uploadError ? 'text-red-600 bg-red-50' : 'text-gray-500 bg-gray-50'}`}>{uploadError || 'Uploading images…'}</p>}
+      {(uploading || uploadError) && <p role={uploadError ? 'alert' : 'status'} className={`break-words px-3.5 py-1.5 text-[11px] font-semibold border-b border-gray-100 ${uploadError ? 'text-red-600 bg-red-50' : 'text-gray-500 bg-gray-50'}`}>{uploadError || 'Uploading images…'}</p>}
       {lengthError && <p role="alert" className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50">{lengthError}</p>}
 
       {/* Editor Body */}

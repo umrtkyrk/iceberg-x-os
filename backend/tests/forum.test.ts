@@ -4,8 +4,8 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../src/services/prisma';
 import router from '../src/routes/forum.routes';
-import { assertForumAuthor, assertForumCategory, forumPage, forumText } from '../src/services/forumPolicy';
-import { changeForumReply, changeForumTopic, createForumReply, reportForumPost, listForumTopics, moderateForumTopic, readForumTopic } from '../src/services/forum.service';
+import { assertForumImageLimit, assertForumAuthor, assertForumCategory, forumPage, forumText } from '../src/services/forumPolicy';
+import { createForumTopic, changeForumReply, changeForumTopic, createForumReply, reportForumPost, listForumTopics, moderateForumTopic, readForumTopic } from '../src/services/forum.service';
 import { HttpError } from '../src/utils/http';
 
 // Forum write unit tests isolate the post-commit quest refresh from a real database.
@@ -23,6 +23,16 @@ test('forum validation rejects objects, blank/oversized posts and unbounded pagi
   assert.equal(forumText('  normal message  ', 'Mesaj', 1, 100), 'normal message');
   for (const value of ['0', '-1', '1.2', '1e2', '100000', [], {}]) assert.throws(() => forumPage(value), isStatus(400));
   assert.equal(forumPage(undefined), 1);
+});
+
+test('topics and replies accept ten photos, reject excess and preserve legacy edits', async () => {
+  const photo = '![test](/uploads/forum/11111111-1111-1111-1111-111111111111.png)\n';
+  const body = photo.repeat(11);
+  assert.doesNotThrow(() => assertForumImageLimit(photo.repeat(10)));
+  assert.doesNotThrow(() => assertForumImageLimit('Updated caption\n' + body, body));
+  assert.throws(() => assertForumImageLimit(body + photo, body), isStatus(400));
+  await assert.rejects(createForumTopic(cube, { title: 'Test', category_id: 'help', body }), isStatus(400));
+  await assert.rejects(createForumReply(cube, 'topic', { body }), isStatus(400));
 });
 
 test('announcements require staff; even staff cannot rewrite someone else’s words', () => {

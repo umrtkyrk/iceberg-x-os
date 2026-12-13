@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface Props {
@@ -15,6 +16,10 @@ export function PhotoGallery({ slides, label = 'Photos' }: Props) {
     const el = track.current;
     if (el) el.scrollTo({ left: (index + step) * el.clientWidth });
   };
+
+  if (slides.length === 1) return <div className="talk-gallery">
+    <div className="talk-gallery-slide is-single">{slides[0]}</div>
+  </div>;
 
   return <div className="talk-gallery" role="group" aria-roledescription="carousel" aria-label={label}
     onClick={event => event.stopPropagation()}
@@ -39,10 +44,11 @@ export function PhotoGallery({ slides, label = 'Photos' }: Props) {
   </div>;
 }
 
-export function ForumPhotos({ photos }: { photos: { src: string; alt: string }[] }) {
-  return <PhotoGallery key={photos.map(photo => photo.src).join('|')} slides={photos.map(({ src, alt }, i) =>
-    <a key={i} href={src} target="_blank" rel="noopener noreferrer">
-      <img src={src} alt={alt || 'Photo ' + (i + 1)} loading="lazy" draggable={false}/>
-    </a>
-  )}/>;
+export function ForumPhotos({ photos, topicUrl }: { photos: { src: string; alt: string }[]; topicUrl?: string }) {
+  return <PhotoGallery key={photos.map(photo => photo.src).join('|')} slides={photos.map(({ src, alt }, i) => {
+    const image = <img src={src} alt={alt || 'Photo ' + (i + 1)} loading="lazy" draggable={false}/>;
+    return topicUrl
+      ? <Link key={i} to={topicUrl}>{image}</Link>
+      : <a key={i} href={src} target="_blank" rel="noopener noreferrer">{image}</a>;
+  })}/>;
 }

@@ -3,6 +3,10 @@ import type { ExtraProps } from 'react-markdown';
 import { api } from './api';
 import { getAssetUrl } from './assets';
 
+export const MAX_FORUM_IMAGES = 10;
+export const countForumImages = (body: string) =>
+  body.match(/!\[[^\]\n]*\]\(\s*<?\/uploads\/forum\/[0-9a-f-]{36}\.(?:png|jpg|webp|gif)\b/g)?.length ?? 0;
+
 export const FORUM_IMAGE_TYPES = 'image/png,image/jpeg,image/webp,image/gif';
 export const FORUM_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 

@@ -10,6 +10,17 @@ export function forumText(value: unknown, label: string, min: number, max: numbe
   return value.trim();
 }
 
+const MAX_FORUM_IMAGES = 10;
+const countForumImages = (body: string) =>
+  body.match(/!\[[^\]\n]*\]\(\s*<?\/uploads\/forum\/[0-9a-f-]{36}\.(?:png|jpg|webp|gif)\b/g)?.length ?? 0;
+
+export function assertForumImageLimit(body: string, previous = '') {
+  // Older posts above the cap can still be corrected without removing photos.
+  if (countForumImages(body) > Math.max(MAX_FORUM_IMAGES, countForumImages(previous))) {
+    throw badRequest('Attach up to ' + MAX_FORUM_IMAGES + ' images per post or reply.');
+  }
+}
+
 export function assertForumAuthor(actor: ForumActor, authorId: string | null) {
   if (actor.id !== authorId) throw forbidden('You can only edit your own posts.');
 }

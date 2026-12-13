@@ -4,7 +4,7 @@ import { badRequest, forbidden, notFound } from '../utils/http';
 import { forumAuthorSelect, publicForumAuthor } from './forumIdentity.service';
 import { forumContextSelect, topicContextInput } from './forumContext.service';
 import { forgetForumReply, notifyForumEvent, syncForumLikeNotification, syncForumRepostNotification } from './forumNotifications.service';
-import { assertForumAuthor, assertForumCategory, ForumActor, forumText, isForumStaff } from './forumPolicy';
+import { assertForumImageLimit, assertForumAuthor, assertForumCategory, ForumActor, forumText, isForumStaff } from './forumPolicy';
 import { recalculateForumQuestsForUsers } from './quest.service';
 import { castPollVote, createPoll, pollInput, pollSelect, projectPoll } from './forumPoll.service';
 import { openText } from './forumChatCrypto.service';
@@ -235,6 +235,7 @@ export async function readForumTopic(actor: ForumActor, id: string, page: number
 
 export async function createForumTopic(actor: ForumActor, input: Record<string, unknown>) {
   const title = forumText(input.title, 'Title', 1, 160), body = forumText(input.body, 'Message', 1, 10000);
+  assertForumImageLimit(body);
   const categoryId = forumText(input.category_id, 'Category', 1, 80);
   const poll = pollInput(input.poll);
   const category = await prisma.forumCategory.findUnique({ where: { id: categoryId } });
@@ -273,6 +274,7 @@ export async function changeForumTopic(actor: ForumActor, id: string, input: Rec
     const context = 'quest_id' in input || 'mission_id' in input ? await topicContextInput(actor, input, tx) : {};
     const edit = { ...context, edited_at: new Date() };
     const title = forumText(input.title, 'Title', 1, 160), body = forumText(input.body, 'Message', 1, 10000);
+    assertForumImageLimit(body, topic.body);
     if ('visibility' in input) {
       const { people, ...scope } = await topicAudience(tx, actor, input);
       await tx.forumTopicAudience.deleteMany({ where: { topic_id: id } });
@@ -307,6 +309,7 @@ export async function createForumReply(actor: ForumActor, topicId: string, input
   // A comment can be just a poll, like a poll message in WhatsApp.
   const poll = pollInput(input.poll);
   const body = poll && (input.body === undefined || input.body === null || (typeof input.body === 'string' && !input.body.trim())) ? '' : forumText(input.body, 'Reply', 1, 5000);
+  assertForumImageLimit(body);
   const parentId = input.parent_id === undefined || input.parent_id === null ? null : forumText(input.parent_id, 'Reply', 1, 100);
   const created = await prisma.$transaction(async tx => {
     const topic = await lockedTopic(tx, topicId, actor);
@@ -348,6 +351,7 @@ export async function changeForumReply(actor: ForumActor, topicId: string, id: s
     if (topic.locked) throw forbidden('Replies in a locked topic cannot be edited.');
     const hasPoll = !!await tx.forumPoll.findUnique({ where: { reply_id: id }, select: { id: true } });
     const text = hasPoll && typeof input.body === 'string' && !input.body.trim() ? '' : forumText(input.body, 'Reply', 1, 5000);
+    assertForumImageLimit(text, reply.body);
     return tx.forumReply.update({ where: { id }, data: { body: text } });
   });
 }
