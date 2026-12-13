@@ -8,7 +8,8 @@ import { MarkdownEditor } from '../../components/MarkdownEditor';
 import { AuthorIdentity, ForumSignature, CategoryManager, ContextFields, ForumPreferences, PortalAvatar, type Author, type Category, type Viewer, type ForumContext } from './ForumPortal';
 import { forumLocation, forumPageParams, forumReadStatus, forumListParams, forumSearchParams } from './forumModel';
 import { MentionAwareLink, mentionOverhead, mentionsToText } from '../../utils/mentions';
-import { ForumImage, firstForumImage, splitImages, stripImages, uploadForumImage } from '../../utils/forumImages';
+import { ForumPhotos } from '../../components/PhotoGallery';
+import { ForumImage, forumGallery, firstForumImage, splitImages, stripImages, uploadForumImage } from '../../utils/forumImages';
 import { ForumLikeButton } from './ForumLikers';
 import { PostMenu, SendSheet } from './ForumPostMenu';
 import { AudienceBadge, AudienceFields, audienceFromTopic, audiencePayload, audienceProblem, publicAudience, type AudienceDraft, type TopicAudience } from './ForumAudience';
@@ -84,7 +85,20 @@ function FeedSnippet({ text }: { text: string }) {
     {(clamped || expanded) && <button type="button" className="talk-show-more" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show less' : 'Show more'}</button>}
   </>;
 }
-function Markdown({ text }: { text: string }) { return <div className="markdown"><ReactMarkdown skipHtml components={{ img: ForumImage, a: MentionAwareLink }}>{text || ''}</ReactMarkdown></div>; }
+function Markdown({ text }: { text: string }) {
+  const gallery = forumGallery(text);
+  return <>
+    <div className="markdown"><ReactMarkdown skipHtml components={{ img: ForumImage, a: MentionAwareLink }}>{gallery?.text ?? text}</ReactMarkdown></div>
+    {gallery && <ForumPhotos photos={gallery.photos}/>}
+  </>;
+}
+
+function FeedPhotos({ topic }: { topic: Topic }) {
+  const gallery = forumGallery(topic.body);
+  if (gallery) return <ForumPhotos photos={gallery.photos}/>;
+  const cover = firstForumImage(topic.body);
+  return cover && <Link className="talk-feed-image" to={'/forum?topic=' + encodeURIComponent(topic.id)} tabIndex={-1} aria-hidden="true"><img src={cover.src} alt="" loading="lazy"/></Link>;
+}
 
 export default function Forum() {
   const { user } = useAuth();
@@ -316,7 +330,7 @@ export default function Forum() {
   const editorForm = (current: Editor) => <form className="talk-card talk-form" onSubmit={submitEditor}>{current.kind === 'create' && <h2>Create a post</h2>}<fieldset disabled={busy || loading}>
     {current.kind === 'create' && <label>Community<select value={current.category} onChange={event => setEditor({ ...current, category: event.target.value })}>{categories.filter(c => !c.staff_only || staff).map(c => <option key={c.id} value={c.id}>c/{c.id} · {c.name}</option>)}</select></label>}
     {current.kind !== 'reply' && <label>Title<input id="forum-topic-title" required maxLength={160} value={current.title} onChange={event => setEditor({ ...current, title: event.target.value })} placeholder="A title that clearly describes the topic"/></label>}
-    <label htmlFor="live-editor">Body</label><MarkdownEditor id="live-editor" mentions emojiPicker maxLength={current.kind === 'reply' ? 5000 : 10000} onUploadImage={uploadForumImage} required disabled={busy} value={current.body} onChange={body => setEditor({ ...current, body })}
+    <label htmlFor="live-editor">Body</label><MarkdownEditor key={current.id || current.kind} id="live-editor" mentions emojiPicker maxLength={current.kind === 'reply' ? 5000 : 10000} onUploadImage={uploadForumImage} required disabled={busy} value={current.body} onChange={body => setEditor(prev => prev && { ...prev, body })}
       extraTools={current.kind === 'create' && <button type="button" className={`p-1.5 rounded transition-colors ${current.poll ? 'bg-magenta/10 text-magenta' : 'text-gray-500 hover:bg-gray-200/60 hover:text-gray-900'}`} disabled={busy} aria-pressed={!!current.poll} aria-label={current.poll ? 'Remove poll' : 'Add a poll'} title={current.poll ? 'Remove poll' : 'Add a poll'}
         onClick={() => setEditor({ ...current, poll: current.poll ? null : emptyPoll() })}><BarChart3 className="w-3.5 h-3.5"/></button>} placeholder={hints[current.category] || 'What would you like to share?'} rows={8}/>
     {current.kind !== 'reply' && <details className="forum-optional-context" open={!!(current.quest || current.mission) || undefined}><summary>Link a quest or mission <span>Optional</span></summary><ContextFields context={context} quest={current.quest || ''} mission={current.mission || ''} onChange={(quest, mission) => setEditor({ ...current, quest, mission })}/></details>}
@@ -342,7 +356,7 @@ export default function Forum() {
     <PortalAvatar author={viewer?.author || null} size={24}/>
     <div>
       <label htmlFor="live-inline-reply" className="sr-only">Reply to {target.author?.name || 'this comment'}</label>
-      <MarkdownEditor id="live-inline-reply" mentions emojiPicker maxLength={5000} onUploadImage={uploadForumImage} required={!inlinePoll} disabled={busy} value={replyDraft} onChange={setReplyDraft} placeholder="Add a reply…" rows={2}
+      <MarkdownEditor key={target.id} id="live-inline-reply" mentions emojiPicker maxLength={5000} onUploadImage={uploadForumImage} required={!inlinePoll} disabled={busy} value={replyDraft} onChange={setReplyDraft} placeholder="Add a reply…" rows={2}
         extraTools={<button type="button" className={`p-1.5 rounded transition-colors ${inlinePoll ? 'bg-magenta/10 text-magenta' : 'text-gray-500 hover:bg-gray-200/60 hover:text-gray-900'}`} disabled={busy} aria-pressed={!!inlinePoll} aria-label={inlinePoll ? 'Remove poll' : 'Add a poll'} title={inlinePoll ? 'Remove poll' : 'Add a poll'} onClick={() => setInlinePoll(inlinePoll ? null : emptyPoll())}><BarChart3 className="w-3.5 h-3.5"/></button>}/>
       {inlinePoll && <PollEditor idPrefix="inline-poll" value={inlinePoll} disabled={busy} onChange={setInlinePoll} onRemove={() => setInlinePoll(null)}/>}
       {inlinePoll && pollProblem(inlinePoll) && <p className="talk-hint" role="status">{pollProblem(inlinePoll)}</p>}
@@ -502,7 +516,7 @@ export default function Forum() {
         </article>
 
         {!canPost ? null : thread.topic.locked ? <p className="talk-notice"><LockKeyhole size={14}/>This topic is locked. New comments cannot be posted.</p> : <form className="talk-composer" onSubmit={event => { event.preventDefault(); void mutate(async () => { const created = await api.post<{ id: string }>(`${topicPath}/replies`, { body: reply, poll: replyPoll ? pollPayload(replyPoll) : null }); setReply(''); setReplyPoll(null); setMessage('Your comment has been posted.'); return navigateAfterMutate({ topic: thread.topic.id, reply: created.id }); }); }}>
-          <label htmlFor="live-reply" className="talk-reply-label">Join the conversation</label><MarkdownEditor id="live-reply" mentions emojiPicker maxLength={5000} onUploadImage={uploadForumImage} required={!replyPoll} disabled={busy} value={reply} onChange={setReply} placeholder="Join the conversation"
+          <label htmlFor="live-reply" className="talk-reply-label">Join the conversation</label><MarkdownEditor key={thread.topic.id} id="live-reply" mentions emojiPicker maxLength={5000} onUploadImage={uploadForumImage} required={!replyPoll} disabled={busy} value={reply} onChange={setReply} placeholder="Join the conversation"
             extraTools={<button type="button" className={`p-1.5 rounded transition-colors ${replyPoll ? 'bg-magenta/10 text-magenta' : 'text-gray-500 hover:bg-gray-200/60 hover:text-gray-900'}`} disabled={busy} aria-pressed={!!replyPoll} aria-label={replyPoll ? 'Remove poll' : 'Add a poll'} title={replyPoll ? 'Remove poll' : 'Add a poll'} onClick={() => setReplyPoll(replyPoll ? null : emptyPoll())}><BarChart3 className="w-3.5 h-3.5"/></button>}/>
           {replyPoll && <PollEditor idPrefix="reply-poll" value={replyPoll} disabled={busy} onChange={setReplyPoll} onRemove={() => setReplyPoll(null)}/>}
           {replyPoll && pollProblem(replyPoll) && <p className="talk-hint" role="status">{pollProblem(replyPoll)}</p>}
@@ -537,7 +551,7 @@ export default function Forum() {
           <div className="talk-flairs">{flairs(topic)}{forumReadStatus(topic.last_activity_at, topic.states?.[0]?.read_at) && <span className="talk-flair is-unread">{forumReadStatus(topic.last_activity_at, topic.states?.[0]?.read_at)}</span>}</div>{contextLinks(topic)}
           {preview(topic.body) && <FeedSnippet text={preview(topic.body)}/>}
           {topic.poll && <PollCard poll={topic.poll} busy={busy} canVote={canPost && !topic.locked} onVote={option_ids => void votePoll(`/forum/topics/${encodeURIComponent(topic.id)}/poll/vote`, option_ids)}/>}
-          {(() => { const cover = firstForumImage(topic.body); return cover && <Link className="talk-feed-image" to={`/forum?topic=${encodeURIComponent(topic.id)}`} tabIndex={-1} aria-hidden="true"><img src={cover.src} alt="" loading="lazy"/></Link>; })()}
+          <FeedPhotos topic={topic}/>
           <div className="talk-actions">
             {likeButton(topic, topic.id, false, topic.title)}
             <Link className="talk-pill" aria-label={`${topic._count?.replies || 0} comments on ${topic.title}`} to={`/forum?topic=${encodeURIComponent(topic.id)}`}><MessageCircle size={16}/>{topic._count?.replies || 0}</Link>

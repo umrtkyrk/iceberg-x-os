@@ -45,6 +45,16 @@ export function imageParts(markdown: string): { src: string; alt: string } | nul
   return match ? { alt: match[1], src: match[2] } : null;
 }
 
+/** Group only the trailing attachment block. Leave inline Markdown and code in place. */
+export function forumGallery(body: string) {
+  const { text, images } = splitImages(body);
+  const photos = images.flatMap(markdown => {
+    const part = imageParts(markdown);
+    return part && isForumImage(part.src) ? [{ ...part, src: getAssetUrl(part.src) || part.src }] : [];
+  });
+  return photos.length > 1 ? { text, photos } : null;
+}
+
 /** The first portal-uploaded image in a body, for feed cards. */
 export function firstForumImage(text: string): { src: string; alt: string } | null {
   for (const match of (text || '').matchAll(/!\[([^\]\n]*)\]\(([^)\s]*)\)/g)) {

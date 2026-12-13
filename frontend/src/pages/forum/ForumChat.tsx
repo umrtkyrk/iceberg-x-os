@@ -1,3 +1,4 @@
+import { PhotoGallery } from '../../components/PhotoGallery';
 import { VoiceRecorder, VoicePlayback, isVoiceFile } from './ForumVoice';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { ArrowLeft, BarChart3, TrendingUp, Pin, Check, CheckCheck, Lock, Paperclip, Plus, Search, Send, Smile, X } from 'lucide-react';
@@ -17,6 +18,44 @@ interface Room { id: string; name: string; updated_at: string; my_role: 'ADMIN' 
   last_message: { created_at: string; body: string; deleted: boolean; author: { id: string; name: string } | null } | null }
 interface Detail extends GroupDetail { mission_id?: string | null; mission_team?: MissionTeam | null; typing: { id: string; name: string }[]; github_repo?: string | null; github_repos?: string[];
   pinned?: { id: string; body: string; created_at: string; author: { id: string; name: string } | null }[]; tasks?: RoomTask[]; links?: RoomLink[] }
+// Fetch only visible slides through the authenticated room endpoint, never a public upload.
+function RoomPhoto({ path, name }: { path: string; name: string }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let disposed = false;
+    let url = '';
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      void api.downloadBlob(path).then(({ blob }) => {
+        if (disposed) return;
+        const ext = name.split('.').pop()!.toLowerCase();
+        url = URL.createObjectURL(blob.slice(0, blob.size, 'image/' + (ext === 'jpg' ? 'jpeg' : ext)));
+        setSrc(url);
+      }).catch(() => { if (!disposed) setFailed(true); });
+    });
+    observer.observe(container.current!);
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path, name]);
+  return <div className="talk-room-photo" ref={container}>
+    {failed ? 'Preview unavailable' : src ? <img src={src} alt={name} onError={() => setFailed(true)}/> : 'Loading photo…'}
+  </div>;
+}
+
+function RoomGallery({ files, roomPath }: { files: Attachment[]; roomPath: string }) {
+  const photos = files.filter(file => /\.(png|jpe?g|gif|webp)$/i.test(file.original_name));
+  if (photos.length < 2) return null;
+  return <PhotoGallery key={photos.map(file => file.id).join('|')} slides={photos.map(file =>
+    <RoomPhoto key={file.id} path={roomPath + '/files/' + encodeURIComponent(file.id)} name={file.original_name}/>
+  )}/>;
+}
+
 interface Attachment { id: string; original_name: string; byte_size: number }
 interface Message { id: string; body: string; created_at: string; pinned_at?: string | null; edited_at: string | null; deleted_at: string | null; author: Person | null;
   attachments: Attachment[]; poll?: Poll | null; reactions: { user_id: string; emoji: string }[]; read_by: string[]; read_all: boolean; reply_to: { id: string; body: string; deleted_at: string | null; author: { name: string } | null } | null }
@@ -331,6 +370,7 @@ export function ForumChat({ userId, canPost, isCube = false }: { userId: string;
                     {message.body && <p><MessageText text={message.body}/></p>}
                     {(() => { const link = forumLinkIn(message.body); return link && <TopicLinkPreview topicId={link.topic} replyId={link.reply}/>; })()}
                     {message.poll && <PollCard poll={message.poll} busy={locked} canVote={canPost} onVote={option_ids => void mutate(async () => { await api.put(`${roomPath}/messages/${message.id}/poll/vote`, { option_ids }); })}/>}
+                    {message.attachments.length > 1 && <RoomGallery files={message.attachments} roomPath={roomPath}/>}
                     {!!message.attachments.length && <ul className="talk-chat-files">{message.attachments.map(file => <li key={file.id}>{isVoiceFile(file.original_name) && <VoicePlayback path={`${roomPath}/files/${encodeURIComponent(file.id)}`} name={file.original_name}/>}<button type="button" className="talk-chat-file" disabled={locked} onClick={() => download(file)}><Paperclip size={14}/> {file.original_name} <small>{fileSize(file.byte_size)} · Download</small></button></li>)}</ul>}
                     {!!message.reactions.length && <div className="talk-chat-reactions">{[...new Set(message.reactions.map(row => row.emoji))].map(emoji => <button type="button" className="talk-pill" key={emoji} disabled={locked || !canPost} aria-pressed={message.reactions.some(row => row.user_id === userId && row.emoji === emoji)} title={message.reactions.filter(row => row.emoji === emoji).map(row => memberName(row.user_id)).join(', ')} onClick={() => reaction(message, emoji)}>{emoji} {message.reactions.filter(row => row.emoji === emoji).length}</button>)}</div>}
                   </>}
