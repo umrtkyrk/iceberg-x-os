@@ -33,6 +33,7 @@ import mvcubesRoutes from './mvcubes.routes';
 import hallOfFameRoutes from './hallOfFame.routes';
 import webinarsRoutes from './webinars.routes';
 import activityRoutes from './activity.routes';
+import wrappedRoutes from './wrapped.routes';
 
 const router = Router();
 
@@ -78,5 +79,6 @@ router.use(mvcubesRoutes);
 router.use(hallOfFameRoutes);
 router.use(webinarsRoutes);
 router.use(activityRoutes);
+router.use(wrappedRoutes);
 
 export default router;

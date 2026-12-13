@@ -306,6 +306,14 @@ export const Fundamentals: React.FC = () => {
     handleSubmitQuiz();
   };
 
+  // The reader sits beside the chapter list on desktop but below it on phones,
+  // so scroll to the reader itself instead of a fixed page offset.
+  const readerRef = useRef<HTMLDivElement>(null);
+  const openTopic = (id: number) => {
+    setSelectedTopicId(id);
+    readerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const selectedTopic = useMemo(() => {
     return FUNDAMENTALS_TOPICS.find((t) => t.id === selectedTopicId) || FUNDAMENTALS_TOPICS[0];
   }, [selectedTopicId]);
@@ -467,7 +475,8 @@ export const Fundamentals: React.FC = () => {
       {activeTab === 'topics' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left Navigation: Topics Selector */}
-          <div className="lg:col-span-4 bg-white rounded-2xl border border-gray-200/80 p-5 shadow-sm sticky top-24">
+          {/* Sticky only beside the reader (lg+); stacked on phones it would cover the text. */}
+          <div className="lg:col-span-4 bg-white rounded-2xl border border-gray-200/80 p-5 shadow-sm lg:sticky lg:top-24">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-100">
               <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
                 {lang === 'tr' ? 'Bölüm Listesi' : 'Chapters'}
@@ -483,10 +492,7 @@ export const Fundamentals: React.FC = () => {
                 return (
                   <button
                     key={topic.id}
-                    onClick={() => {
-                      setSelectedTopicId(topic.id);
-                      window.scrollTo({ top: 380, behavior: 'smooth' });
-                    }}
+                    onClick={() => openTopic(topic.id)}
                     className={`flex items-center gap-3 p-3 rounded-xl text-left transition-all ${
                       isSelected
                         ? 'bg-slate-900 text-white shadow-md'
@@ -534,7 +540,10 @@ export const Fundamentals: React.FC = () => {
           </div>
 
           {/* Right Area: Topic Reader */}
-          <div className="lg:col-span-8 bg-slate-950 rounded-2xl border border-slate-800 p-6 sm:p-10 text-white shadow-xl">
+          <div
+            ref={readerRef}
+            className="lg:col-span-8 min-w-0 scroll-mt-24 bg-slate-950 rounded-2xl border border-slate-800 p-4 sm:p-10 text-white shadow-xl"
+          >
             {/* Header info */}
             <div className="flex items-center justify-between gap-4 pb-6 border-b border-slate-800">
               <div className="flex items-center gap-3">
@@ -627,13 +636,10 @@ export const Fundamentals: React.FC = () => {
             )}
 
             {/* Navigation Bottom Footer */}
-            <div className="mt-12 pt-6 border-t border-slate-800 flex items-center justify-between gap-4">
+            <div className="mt-12 pt-6 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
               {selectedTopic.id > 1 ? (
                 <button
-                  onClick={() => {
-                    setSelectedTopicId(selectedTopic.id - 1);
-                    window.scrollTo({ top: 380, behavior: 'smooth' });
-                  }}
+                  onClick={() => openTopic(selectedTopic.id - 1)}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-all"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -645,10 +651,7 @@ export const Fundamentals: React.FC = () => {
 
               {selectedTopic.id < 11 ? (
                 <button
-                  onClick={() => {
-                    setSelectedTopicId(selectedTopic.id + 1);
-                    window.scrollTo({ top: 380, behavior: 'smooth' });
-                  }}
+                  onClick={() => openTopic(selectedTopic.id + 1)}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-all"
                 >
                   <span>{lang === 'tr' ? 'Sonraki Konu' : 'Next Topic'}</span>

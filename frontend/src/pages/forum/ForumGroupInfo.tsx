@@ -5,6 +5,7 @@ import { api } from '../../utils/api';
 export interface Person { id: string; name: string; role: string; cube_profile?: { cube_number: string } | null }
 export interface GroupMember extends Person { group_role: 'ADMIN' | 'MEMBER'; joined_at: string }
 export interface GroupDetail {
+  push_available?: boolean; push_muted?: boolean;
   mission_id?: string | null; id: string; name: string; description: string; created_at: string; my_role: 'ADMIN' | 'MEMBER';
   can_edit_info: boolean; can_send: boolean; only_admins_edit: boolean; only_admins_send: boolean; members: GroupMember[];
 }
@@ -61,6 +62,12 @@ export function GroupInfo({ room, userId, canPost, onClose, onChanged, onLeft }:
   const admins = room.members.filter(member => member.group_role === 'ADMIN').length;
   return <section className="talk-room-panel talk-group-info" aria-label="Group info">
     <header><h3>Group info</h3><button type="button" className="talk-room-icon-btn" aria-label="Close group info" onClick={onClose}><X size={16}/></button></header>
+    {room.push_available && <div className="talk-group-block">
+      <button type="button" className="talk-btn is-ghost" disabled={busy}
+        onClick={() => void run(() => api.put(`${roomPath}/push`, { muted: !room.push_muted }))}>
+        {room.push_muted ? 'Unmute group notifications' : 'Mute group notifications'}
+      </button>
+    </div>}
     <div className="talk-group-hero">
       <RoomAvatar name={room.name} size="lg"/>
       {editing ? <form className="talk-group-edit" onSubmit={save}>

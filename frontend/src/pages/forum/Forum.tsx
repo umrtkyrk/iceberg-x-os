@@ -133,8 +133,8 @@ export default function Forum() {
   const [replyBox, setReplyBox] = useState<{ root: string; target: Post } | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const pageHeading = useRef<HTMLHeadingElement>(null);
-  // The open group (?room=) belongs to the group view; switching rooms must not reload the feed.
-  const locationKey = (() => { const key = new URLSearchParams(params); key.delete('room'); return key.toString(); })();
+  // Group message links belong to the group view and do not change the feed.
+  const locationKey = (() => { const key = new URLSearchParams(params); key.delete('room'); key.delete('message'); return key.toString(); })();
 
   useEffect(() => { setSearch(query); }, [query]);
   useEffect(() => {
@@ -433,7 +433,7 @@ export default function Forum() {
   return <div className="cube-forum talk-forum" aria-busy={loading || busy}>
     <div className="talk-room-entry"><PrivateRoomsButton userId={user?.id || ''} onClick={() => go({ view: 'rooms' })}/></div>
     <nav className="talk-mobile-nav" aria-label="Mobile forum navigation">
-      <label>Browse<select aria-label="Browse forum" value={topicId ? '__topic' : view === 'all' && activeFilters.length ? '__filtered' : view} disabled={busy} onChange={e => go(e.target.value === 'all' ? {} : { view: e.target.value })}>{topicId && <option value="__topic" disabled>Current discussion</option>}{!topicId && view === 'all' && !!activeFilters.length && <option value="__filtered" disabled>Filtered discussions</option>}{feeds.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      <label>Browse<select aria-label="Browse forum" value={topicId ? '__topic' : view === 'all' && activeFilters.length ? '__filtered' : view} disabled={busy} onChange={e => go(e.target.value === 'all' ? {} : { view: e.target.value })}>{topicId && <option value="__topic" disabled>Discussion</option>}{!topicId && view === 'all' && !!activeFilters.length && <option value="__filtered" disabled>Filtered</option>}{feeds.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label>Community<select aria-label="Choose community" value={categoryId} disabled={busy || loading} onChange={e => go(forumListParams(params, { category: e.target.value, view: 'all' }))}><option value="">All communities</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     </nav>
     <nav className="talk-nav" aria-label="Forum navigation">

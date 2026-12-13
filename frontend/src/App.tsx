@@ -47,6 +47,7 @@ import { AdminNda } from './pages/AdminNda';
 import { Fundamentals } from './pages/Fundamentals';
 
 import { PublicProfile } from './pages/PublicProfile';
+import { CubeWrapped } from './pages/wrapped/CubeWrapped';
 import { Radar } from './pages/Radar';
 import { MVCubes } from './pages/MVCubes';
 import { HallOfFame } from './pages/HallOfFame';
@@ -70,6 +71,7 @@ function App() {
 
           {/* Public Shareable Cube / Alumni Profile Route */}
           <Route path="/x/:cubeNumber" element={<PublicProfile />} />
+          <Route path="/x/:cubeNumber/wrapped" element={<CubeWrapped />} />
 
           {/* Standalone Certificate & PDF Print Routes (Zero Layout / Standalone Document) */}
           <Route path="/offboarding/certificate/:cubeId" element={<Certificate />} />
