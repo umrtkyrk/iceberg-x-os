@@ -32,6 +32,17 @@ VITE_CUBE_FORUM_ENABLED=true
 
 Both default to off. Restart the backend after changing its flag; restart Vite or rebuild the frontend after changing its build-time flag. Start the normal dev scripts and open `/forum` under Community. Database initialization creates seven default communities, but no accounts, badges, topics or replies. Use local test accounts provided through the portal's existing account/invitation workflow; the broad portal seed is not run automatically.
 
+## Group notifications in production
+
+Build with `VITE_CUBE_FORUM_ENABLED=true` and run with `FORUM_ENABLED=true`. Keep the existing 32-byte base64 `FORUM_CHAT_KEY` secret and the database backed up separately. Serve the portal and its service worker over trusted HTTPS. Set `APP_URL` to the public portal origin, or use the existing Railway public domain fallback. Review pending migrations before rollout. The Docker entrypoint runs `prisma migrate deploy` before starting the server.
+
+- With `NODE_ENV=production` and `FORUM_WEB_PUSH_ENABLED` unset or set to `auto`, group notifications are available for users to opt in. Set it to `false` to disable them, or `true` to opt into testing outside production.
+- On first start, the server creates one VAPID identity in PostgreSQL and encrypts its private key using the existing chat secret. All replicas must share that secret and database. The contact defaults to the HTTPS origin. An explicit `WEB_PUSH_SUBJECT` can override it.
+- For existing installations with externally managed keys, retain both `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` in the deployment secret store. Explicit keys take precedence and are not copied to PostgreSQL. Do not switch signing pairs while devices are subscribed.
+- A partial key pair, an unreadable stored identity or existing subscriptions without their signing identity leaves notifications disabled. Restore the original secrets and database, then restart. Never publish secrets or client test certificates.
+
+Check for `[forum] Web Push configured.` in startup logs. Sign in, open Forum → Groups and enable notifications on a test device. On iPhone use the installed Home Screen web app. Send a message from another account to an unmuted group while the recipient is away. Confirm receipt and tap through to the message on both iOS and Android.
+
 ## Migration history and data preservation
 
 Historical migration files remain unchanged. The older portal chain tries to alter `Quest` before creating it, so replaying it on an empty database is not a supported fresh-install path for this fork. `db:forum:init` instead generates additive SQL from the current Prisma schema, applies it only to an empty local schema, and records the historical migrations with Prisma's `migrate resolve --applied`. Those old SQL files are **baselined, not replayed**. The new `20261109180000_forum_default_categories` migration seeds English defaults only when the forum has no communities, with `ON CONFLICT (id) DO NOTHING`. It does not recreate communities an Admin removed from an existing forum.

@@ -1485,6 +1485,12 @@ model ForumChatMessage {
   @@index([author_id])
 }
 
+model ForumPushIdentity {
+  id                    String @id
+  public_key            String
+  encrypted_private_key String
+}
+
 model ForumPushSubscription {
   endpoint String @id
   user_id String

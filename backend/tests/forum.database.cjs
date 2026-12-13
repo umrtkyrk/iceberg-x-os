@@ -55,7 +55,10 @@ async function main() {
     run(['db', 'execute', '--file', path.join(__dirname, '../prisma/migrations/20261117210000_forum_post_visibility/migration.sql'), '--schema', baselineFile]);
     run(['db', 'execute', '--file', path.join(__dirname, '../prisma/migrations/20261119180000_forum_mission_rooms/migration.sql'), '--schema', baselineFile]);
     run(['db', 'execute', '--file', path.join(__dirname, '../prisma/migrations/20261212120000_forum_web_push/migration.sql'), '--schema', baselineFile]);
+    run(['db', 'execute', '--file', path.join(__dirname, '../prisma/migrations/20261213150000_forum_push_identity/migration.sql'), '--schema', baselineFile]);
     db = require('../dist/services/prisma').default;
+    await require('./forumPushIdentity.cjs')(db);
+    await require('../dist/services/forumPush.service').initializeForumPush();
     const forum = require('../dist/services/forum.service');
     const staff = { id: randomUUID(), role: 'MENTOR' }, cube = { id: randomUUID(), role: 'CUBE' }, other = { id: randomUUID(), role: 'CUBE' };
     for (const user of [staff, cube, other]) await db.user.create({ data: { ...user, name: 'Integration test', email: `${user.id}@example.invalid`, password_hash: 'unusable-test-only' } });

@@ -1,30 +1,27 @@
-import { createECDH, createHash, ECDH } from 'node:crypto';
+import { createHash, ECDH } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import webPush from 'web-push';
-import { FORUM_ENABLED } from '../config/env';
+import { APP_URL } from '../config/env';
+import { resolveForumPushIdentity } from './forumPushIdentity.service';
 import { badRequest, conflict, notFound } from '../utils/http';
 import prisma from './prisma';
 import { openText } from './forumChatCrypto.service';
 import { syncMissionRoom } from './forumMissionRoom.service';
 
-function readPushConfig() {
-  if (!FORUM_ENABLED || process.env.FORUM_WEB_PUSH_ENABLED !== 'true') return null;
-  const publicKey = process.env.WEB_PUSH_PUBLIC_KEY?.trim();
-  const privateKey = process.env.WEB_PUSH_PRIVATE_KEY?.trim();
-  const subject = process.env.WEB_PUSH_SUBJECT?.trim();
-  if (!publicKey || !privateKey || !subject) return null;
+let config: Awaited<ReturnType<typeof resolveForumPushIdentity>> = null;
+export let forumPushEnabled = false;
+
+// Complete setup before accepting requests. A broken push configuration must not stop the portal.
+export async function initializeForumPush() {
   try {
-    webPush.setVapidDetails(subject, publicKey, privateKey);
-    const key = createECDH('prime256v1');
-    key.setPrivateKey(Buffer.from(privateKey, 'base64url'));
-    if (key.getPublicKey().toString('base64url') !== publicKey) return null;
-    return { publicKey, privateKey, subject };
+    config = await resolveForumPushIdentity(prisma, process.env, APP_URL);
   } catch {
-    return null;
+    config = null;
+    console.warn('[forum] Push disabled. Check HTTPS APP_URL, VAPID settings, migrations and the original FORUM_CHAT_KEY.');
   }
+  forumPushEnabled = !!config;
+  if (forumPushEnabled) console.info('[forum] Web Push configured.');
 }
-const config = readPushConfig();
-export const forumPushEnabled = !!config;
 const LIFETIME_MS = 10 * 60_000;
 const FIRST_DELIVERY_DELAY_MS = 4000;
 const LEASE_MS = 120_000;
@@ -126,7 +123,8 @@ export async function chatPushRecipients(messageId: string) {
 }
 
 export async function deliverChatPush(messageId: string) {
-  if (!config) return;
+  const vapidDetails = config;
+  if (!vapidDetails) return;
   const delivery = await chatPushRecipients(messageId);
   if (!delivery?.devices.length) return;
   const tag = createHash('sha256').update(delivery.roomId).digest('base64url').slice(0, 32);
@@ -144,7 +142,7 @@ export async function deliverChatPush(messageId: string) {
     try { pushEndpoint(device.endpoint); } catch { return; }
     try {
       await webPush.sendNotification({ endpoint: device.endpoint, keys: { auth: device.auth, p256dh: device.p256dh } }, payload, {
-        TTL: 120, topic: tag, timeout: 4500, vapidDetails: config,
+        TTL: 120, topic: tag, timeout: 4500, vapidDetails,
       });
     } catch (error) {
       const status = (error as { statusCode?: number }).statusCode;
