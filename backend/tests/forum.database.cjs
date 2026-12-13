@@ -186,6 +186,16 @@ async function main() {
     const unanswered = await forum.createForumTopic(cube, { category_id: 'showcase', title: 'An unanswered project log', body: 'A sufficiently long original post.' });
     const locked = await forum.createForumTopic(staff, { category_id: 'help', title: 'A locked unanswered topic', body: 'A sufficiently long original post.' });
     await forum.moderateForumTopic(staff, locked.id, { pinned: false, locked: true });
+    await forum.moderateForumTopic(pinAdmin, locked.id, { pinned: true, locked: true });
+    const hidden = await forum.listForumTopics(cube, { page: 1, hidePinned: true });
+    assert.equal(hidden.pinnedCount, 1);
+    assert.equal(hidden.total, 1);
+    assert.deepEqual(hidden.topics.map(row => row.id), [unanswered.id]);
+    assert.equal((await forum.listForumTopics(cube, { page: 1, category: 'showcase', hidePinned: true })).pinnedCount, 0);
+    const visible = await forum.listForumTopics(other, { page: 1 });
+    assert.equal(visible.total, 2);
+    assert.equal(visible.topics[0].id, locked.id);
+    await forum.moderateForumTopic(pinAdmin, locked.id, { pinned: false, locked: true });
     const stats = await forum.forumStats();
     assert.equal(stats.topics, 2); assert.equal(stats.replies, 0);
     assert.deepEqual(stats.unanswered.map(t => t.id), [unanswered.id]);

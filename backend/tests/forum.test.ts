@@ -181,18 +181,26 @@ test('reporting validates the reply belongs to the topic, blocks self-reports an
 });
 
 test('search excludes deleted topics and replies; bookmarks are scoped to requester', async () => {
-  const original = { transaction: prisma.$transaction, find: prisma.forumTopic.findMany, count: prisma.forumTopic.count };
+  const original = { transaction: prisma.$transaction, find: prisma.forumTopic.findMany, group: prisma.forumTopic.groupBy };
   let query: any;
   prisma.forumTopic.findMany = (async (args: any) => { query = args; return []; }) as typeof original.find;
-  prisma.forumTopic.count = (async () => 0) as typeof original.count;
+  prisma.forumTopic.groupBy = (async () => [
+    { pinned: true, _count: { _all: 22 } }, { pinned: false, _count: { _all: 30 } },
+  ]) as unknown as typeof original.group;
   prisma.$transaction = (async (operations: any) => Promise.all(operations)) as typeof original.transaction;
   try {
-    await listForumTopics(cube, { page: 2, view: 'saved', query: 'search' });
+    const all = await listForumTopics(cube, { page: 2, view: 'saved', query: 'search' });
+    assert.equal(all.total, 52);
+    assert.equal(query.where.pinned, undefined);
+    const filtered = await listForumTopics(cube, { page: 2, view: 'saved', query: 'search', hidePinned: true });
+    assert.equal(filtered.total, 30);
+    assert.equal(filtered.pinnedCount, 22);
+    assert.equal(query.where.pinned, false);
     assert.equal(query.where.deleted_at, null);
     assert.equal(query.where.OR[2].replies.some.deleted_at, null);
     assert.deepEqual(query.where.states.some, { user_id: cube.id, saved: true });
     assert.equal(query.take, 20); assert.equal(query.skip, 20);
-  } finally { prisma.$transaction = original.transaction; prisma.forumTopic.findMany = original.find; prisma.forumTopic.count = original.count; }
+  } finally { prisma.$transaction = original.transaction; prisma.forumTopic.findMany = original.find; prisma.forumTopic.groupBy = original.group; }
 });
 
 test('reading a topic never takes the row lock that writers wait on', async () => {

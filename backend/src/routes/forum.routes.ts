@@ -93,7 +93,8 @@ router.get('/forum/topics', handle(req => {
   if (sort && !['newest', 'active'].includes(sort)) throw badRequest('Invalid sort order.');
   const quest = req.query.quest === undefined ? undefined : forumText(req.query.quest, 'Quest', 1, 100);
   const mission = req.query.mission === undefined ? undefined : forumText(req.query.mission, 'Mission', 1, 100);
-  return forum.listForumTopics(req.user!, { category, query, view, sort, quest, mission, page: forumPage(req.query.page) });
+  const hidePinned = req.query.hidePinned === 'true';
+  return forum.listForumTopics(req.user!, { category, query, view, sort, quest, mission, hidePinned, page: forumPage(req.query.page) });
 }));
 router.get('/forum/topics/:id', handle(req => forum.readForumTopic(req.user!, req.params.id, forumPage(req.query.page), req.query.reply === undefined ? undefined : forumText(req.query.reply, 'Reply', 1, 100))));
 router.post('/forum/topics', handle(posting(req => forum.createForumTopic(req.user!, body(req))), 201));

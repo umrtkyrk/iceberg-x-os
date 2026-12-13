@@ -234,6 +234,11 @@
 .cube-forum .talk-sort { gap: 2px; }
 .cube-forum .talk-sort button { min-height: 36px; padding: 6px 12px; }
 .cube-forum .talk-filter-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--talk-line); border-radius: 10px; font-size: 12px; font-weight: 700; background: #fff; color: var(--talk-muted); }
+.cube-forum .talk-pin-toggle { margin-left: auto; }
+.cube-forum .talk-pin-toggle:hover { border-color: var(--talk-accent); color: var(--talk-accent); }
+@media (max-width: 600px) {
+  .cube-forum .talk-pin-toggle { order: 1; justify-content: center; width: 100%; }
+}
 .cube-forum .talk-filter-toggle.is-on { color: var(--talk-accent); border-color: #f6b5d8; background: var(--talk-accent-soft); }
 .cube-forum .talk-filter-toggle > span { min-width: 16px; text-align: center; border-radius: 4px; color: #fff; background: var(--talk-accent); font-size: 10px; }
 .cube-forum .forum-context-filter { padding: 12px; border: 1px solid var(--talk-line); border-radius: 12px; background: #fff; }

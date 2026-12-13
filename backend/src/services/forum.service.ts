@@ -150,7 +150,7 @@ export async function forumDashboard(actor: ForumActor) {
   };
 }
 
-export async function listForumTopics(actor: ForumActor, options: { category?: string; query?: string; view?: string; sort?: string; quest?: string; mission?: string; page: number }) {
+export async function listForumTopics(actor: ForumActor, options: { category?: string; query?: string; view?: string; sort?: string; quest?: string; mission?: string; hidePinned?: boolean; page: number }) {
   const where: Prisma.ForumTopicWhereInput = { deleted_at: null, AND: [visibleTopicWhere(actor)] };
   if (options.quest) where.context = { is: { quest_id: options.quest } };
   if (options.mission) where.context = { is: { ...options.quest ? { quest_id: options.quest } : {}, mission_id: options.mission } };
@@ -167,9 +167,12 @@ export async function listForumTopics(actor: ForumActor, options: { category?: s
     where.AND = [...(Array.isArray(where.AND) ? where.AND : []), { category_id: 'help' }];
     where.accepted_reply_id = { not: null };
   }
-  const [total, topics] = await prisma.$transaction([
-    prisma.forumTopic.count({ where }),
-    prisma.forumTopic.findMany({ where, skip: (options.page - 1) * pageSize, take: pageSize,
+  // Count pins within the viewer's filters and audience, even when the list hides them.
+  const listWhere = options.hidePinned ? { ...where, pinned: false } : where;
+  const countByPin = prisma.forumTopic.groupBy({ by: ['pinned'], where, _count: { _all: true } });
+  const [counts, topics] = await prisma.$transaction([
+    countByPin,
+    prisma.forumTopic.findMany({ where: listWhere, skip: (options.page - 1) * pageSize, take: pageSize,
       orderBy: [{ pinned: 'desc' }, options.sort === 'newest' ? { created_at: 'desc' } : { last_activity_at: 'desc' }, { id: 'desc' }],
       select: { ...audienceSelect, id: true, title: true, body: true, accepted_reply_id: true, category_id: true, created_at: true, last_activity_at: true, pinned: true, locked: true,
         author: { select: author }, context: { select: forumContextSelect }, _count: { select: { replies: { where: { deleted_at: null } }, likes: true, reposts: true } },
@@ -177,8 +180,10 @@ export async function listForumTopics(actor: ForumActor, options: { category?: s
         states: { where: { user_id: actor.id }, select: { saved: true, following: true, read_at: true } } },
     }),
   ]);
+  const pinnedCount = counts.find(row => row.pinned)?._count._all ?? 0;
+  const total = (counts.find(row => !row.pinned)?._count._all ?? 0) + (options.hidePinned ? 0 : pinnedCount);
   const mine = await viewerReposts(prisma, actor.id, topics.map(topic => topic.id));
-  return { topics: topics.map(({ poll, ...topic }) => ({ ...projectAudience(projectReposts(projectLikes(projectPost(topic)), mine, topic.id)), has_poll: !!poll, poll: projectPoll(poll, actor.id) })), total, page: options.page, pageSize };
+  return { topics: topics.map(({ poll, ...topic }) => ({ ...projectAudience(projectReposts(projectLikes(projectPost(topic)), mine, topic.id)), has_poll: !!poll, poll: projectPoll(poll, actor.id) })), total, pinnedCount, page: options.page, pageSize };
 }
 
 // Comments are threaded one level deep, like YouTube: top-level comments are paginated and each carries

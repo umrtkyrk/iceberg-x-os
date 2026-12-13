@@ -24,7 +24,7 @@ interface ThreadComment extends Post { replies: Post[] }
 /** Stored mention for the person being replied to, in the same format the editor writes. */
 const mentionOf = (author: Author) => `[@${author.name.replace(/[[\]\n]/g, '').trim().slice(0, 80)}](@${author.cube_number && /^\d{1,6}$/.test(author.cube_number) ? `cube-${author.cube_number}` : `user-${author.id}`}) `;
 interface Topic extends Post { visibility?: string; audience?: TopicAudience | null; edited?: boolean; poll?: Poll | null; has_poll?: boolean; reposted?: boolean; repost_count?: number; reposted_by?: { id: string; name: string }[]; context?: { edited_at?: string | null; quest: { id: string; title: string } | null; mission: { id: string; title: string } | null } | null; accepted_reply_id: string | null; title: string; category_id: string; category?: Category; locked: boolean; pinned: boolean; last_activity_at: string; states: { saved: boolean; following: boolean; read_at?: string }[]; _count?: { replies: number } }
-interface TopicList { topics: Topic[]; total: number; pageSize: number }
+interface TopicList { topics: Topic[]; pinnedCount: number; total: number; pageSize: number }
 interface Thread { page: number; acceptedReply?: Post | null; topic: Topic; replies: ThreadComment[]; total: number; comment_count?: number; pageSize: number }
 interface Report { id: string; topic_id: string; reply_id: string | null; reason: string; reporter: Author | null; topic: { title: string; body: string; deleted_at: string | null }; reply?: { body: string; deleted_at: string | null } | null }
 interface ReportList { reports: Report[]; total: number; pageSize: number }
@@ -41,7 +41,12 @@ function ago(value: string) {
 }
 // A plain-text teaser for feed cards that keeps line breaks; formatting is shown only on the topic page.
 const preview = (text: string) => mentionsToText(stripImages(text)).replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~[\]()!-]/g, ' ').replace(/[^\S\n]+/g, ' ').replace(/ *\n\s*/g, '\n').trim();
-const emptyList: TopicList = { topics: [], total: 0, pageSize: 20 };
+const emptyList: TopicList = { topics: [], pinnedCount: 0, total: 0, pageSize: 20 };
+
+function readPinPreference(key: string) {
+  try { return localStorage.getItem(key) === 'true'; }
+  catch { return false; }
+}
 const hints: Record<string, string> = {
   announcements: 'State the scope and date of the announcement and what Cubes are expected to do.',
   introductions: 'Hi! I am…\n\nWhat I am into:\nWhat I am learning right now:\nWhat I would like to work on together:',
@@ -123,6 +128,11 @@ export default function Forum() {
   const [sendTarget, setSendTarget] = useState<{ url: string; title: string; topic?: { id: string; reposted: boolean }; restricted?: boolean } | null>(null), [moveOpen, setMoveOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [list, setList] = useState<TopicList>(emptyList);
+  const pinKey = 'forum.hidePinned.' + user?.id;
+  const [pinPreference, setPinPreference] = useState(() => ({ key: pinKey, hidden: readPinPreference(pinKey) }));
+  if (pinPreference.key !== pinKey) setPinPreference({ key: pinKey, hidden: readPinPreference(pinKey) });
+  const hidePinned = pinPreference.hidden;
+  const togglingPins = useRef(false);
   const [thread, setThread] = useState<Thread | null>(null);
   const [reports, setReports] = useState<ReportList>({ reports: [], total: 0, pageSize: 20 });
   const [stats, setStats] = useState<Stats>(emptyStats);
@@ -161,8 +171,12 @@ export default function Forum() {
   }, [locationKey]);
   useEffect(() => {
     let current = true;
-    setLoading(true); setError(''); setThread(null); setList(emptyList); setReports({ reports: [], total: 0, pageSize: 20 });
+    const keepPinFocus = togglingPins.current;
+    togglingPins.current = false;
+    if (!keepPinFocus) setList(emptyList);
+    setLoading(true); setError(''); setThread(null); setReports({ reports: [], total: 0, pageSize: 20 });
     const request = new URLSearchParams({ page: String(page), sort });
+    if (hidePinned) request.set('hidePinned', 'true');
     if (questFilter) request.set('quest', questFilter);
     if (missionFilter) request.set('mission', missionFilter);
     if (categoryId) request.set('category', categoryId);
@@ -182,12 +196,12 @@ export default function Forum() {
         if (topicId) setThread(data as Thread);
         else if (view === 'reports') setReports(data as ReportList);
         else setList((data as TopicList | null) || emptyList);
-      } catch (err) { if (current) setError(err instanceof Error ? err.message : 'The forum could not be loaded.'); }
-      finally { if (current) { setLoading(false); if (!document.activeElement?.matches('input, textarea, select, summary')) pageHeading.current?.focus(); } }
+      } catch (err) { if (current) { setList(emptyList); setError(err instanceof Error ? err.message : 'The forum could not be loaded.'); } }
+      finally { if (current) { setLoading(false); if (!keepPinFocus && !document.activeElement?.matches('input, textarea, select, summary')) pageHeading.current?.focus(); } }
     }
     void load();
     return () => { current = false; };
-  }, [locationKey, revision, user?.id]);
+  }, [locationKey, revision, user?.id, hidePinned]);
   // Sidebar statistics are best-effort; a failure here must not hide the main content.
   useEffect(() => {
     let current = true;
@@ -229,6 +243,13 @@ export default function Forum() {
   };
   const openTopic = (id: string, targetReply?: string | null) => go({ topic: id, ...(targetReply ? { reply: targetReply } : {}) });
   const changePage = (next: number) => go(forumPageParams(params, next));
+  const togglePinnedPosts = () => {
+    if (busyRef.current || loading || !user) return;
+    togglingPins.current = true;
+    setPinPreference({ key: pinKey, hidden: !hidePinned });
+    try { localStorage.setItem(pinKey, String(!hidePinned)); } catch { /* Keep the in-memory preference. */ }
+    if (page > 1) setParams(forumListParams(params, {}), { replace: true });
+  };
   async function mutate(action: () => Promise<boolean | void>) {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true); setError(''); setMessage('');
@@ -476,7 +497,14 @@ export default function Forum() {
         <div className="talk-feed-toolbar"><div className="talk-sort" role="group" aria-label="Sort topics">
           <button aria-pressed={sort === 'active'} className={sort === 'active' ? 'selected' : ''} disabled={busy} onClick={() => go(forumListParams(params, { sort: 'active' }))}><Flame size={15}/>Recently active</button>
           <button aria-pressed={sort === 'newest'} className={sort === 'newest' ? 'selected' : ''} disabled={busy} onClick={() => go(forumListParams(params, { sort: 'newest' }))}><Clock size={15}/>Newest</button>
-        </div><button className={`talk-filter-toggle ${showFilters || filterCount ? 'is-on' : ''}`} aria-expanded={showFilters} aria-controls="forum-context-filters" disabled={busy} onClick={() => setShowFilters(v => !v)}><SlidersHorizontal size={15}/>Filters{filterCount > 0 && <span>{filterCount}</span>}</button></div>
+        </div>
+          {list.pinnedCount > 0 && <button type="button" className={`talk-filter-toggle talk-pin-toggle ${hidePinned ? 'is-on' : ''}`}
+            aria-expanded={!hidePinned} aria-disabled={loading || busy} onClick={togglePinnedPosts}>
+            <Pin size={14} aria-hidden="true"/>
+            {hidePinned ? 'Show pinned posts' : 'Hide pinned posts'} <span>{list.pinnedCount}</span>
+            {hidePinned ? <ChevronDown size={14}/> : <ChevronUp size={14}/>}
+          </button>}
+          <button className={`talk-filter-toggle ${showFilters || filterCount ? 'is-on' : ''}`} aria-expanded={showFilters} aria-controls="forum-context-filters" disabled={busy} onClick={() => setShowFilters(v => !v)}><SlidersHorizontal size={15}/>Filters{filterCount > 0 && <span>{filterCount}</span>}</button></div>
         {showFilters && <div className="forum-context-filter" id="forum-context-filters"><label>Quest<select value={questFilter} disabled={busy} onChange={e => go(forumListParams(params, { quest: e.target.value }))}><option value="">All quests</option>{questFilter && !context?.quests.some(q => q.id === questFilter) && <option value={questFilter}>Linked quest</option>}{context?.quests.map(q => <option key={q.id} value={q.id}>{q.title}</option>)}</select></label><label>Mission<select value={missionFilter} disabled={busy} onChange={e => go(forumListParams(params, { mission: e.target.value }))}><option value="">All missions</option>{missionFilter && !context?.missions.some(m => m.id === missionFilter) && <option value={missionFilter}>Linked mission</option>}{context?.missions.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}</select></label>{!context && <p className="talk-hint">Portal filters could not be loaded.</p>}</div>}
         {!!activeFilters.length && <div className="talk-filter-chips" aria-label="Active filters">{activeFilters.map(filter => <button key={filter.key} disabled={busy} aria-label={'Remove filter: ' + filter.label} onClick={() => go(forumListParams(params, { [filter.key]: undefined }))}>{filter.label}<X size={12}/></button>)}<button className="talk-clear-filters" disabled={busy} onClick={() => go(forumListParams(params, { q: undefined, category: undefined, quest: undefined, mission: undefined }))}>Clear filters</button></div>}
       </>}
@@ -560,7 +588,9 @@ export default function Forum() {
             <span className="talk-active">active {ago(topic.last_activity_at)}</span>
           </div>
         </article>)}
-        {!list.topics.length && !error && <div className="talk-empty"><h3>{query ? 'No matches found' : view === 'unanswered' ? 'No unanswered topics' : view === 'solved' ? 'Solved questions will collect here' : 'Nothing here yet'}</h3><p>{query ? 'Try searching with a different word.' : view === 'saved' ? 'Save topics to build your reading list.' : view === 'following' ? 'Follow topics to get notified about new comments.' : 'Ask a question, share what you are building or post something you learned.'}</p><div className="talk-empty-actions">{!!activeFilters.length && <button className="talk-btn is-ghost" onClick={() => go(forumListParams(params, { q: undefined, category: undefined, quest: undefined, mission: undefined }))}>Clear filters</button>}{canCreate && <button className="talk-btn is-primary" onClick={startTopic}>Start a discussion</button>}</div></div>}
+        {!list.topics.length && !error && (hidePinned && list.pinnedCount > 0 && !list.total
+          ? <p className="talk-empty">All matching posts are pinned. Select “Show pinned posts” to see them.</p>
+          : <div className="talk-empty"><h3>{query ? 'No matches found' : view === 'unanswered' ? 'No unanswered topics' : view === 'solved' ? 'Solved questions will collect here' : 'Nothing here yet'}</h3><p>{query ? 'Try searching with a different word.' : view === 'saved' ? 'Save topics to build your reading list.' : view === 'following' ? 'Follow topics to get notified about new comments.' : 'Ask a question, share what you are building or post something you learned.'}</p><div className="talk-empty-actions">{!!activeFilters.length && <button className="talk-btn is-ghost" onClick={() => go(forumListParams(params, { q: undefined, category: undefined, quest: undefined, mission: undefined }))}>Clear filters</button>}{canCreate && <button className="talk-btn is-primary" onClick={startTopic}>Start a discussion</button>}</div></div>)}
       </section>}
 
       {!loading && pagination}
