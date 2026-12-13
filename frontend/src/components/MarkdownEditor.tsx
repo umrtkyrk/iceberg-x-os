@@ -3,7 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import { Bold, Italic, Heading3, List, Code, Link as LinkIcon, Eye, Edit3, ImagePlus, Loader2, X, Smile } from 'lucide-react';
 import { MentionTextarea } from './MentionTextarea';
 import { MentionAwareLink, decodeMentions, encodeMentions, type MentionMap } from '../utils/mentions';
-import { FORUM_IMAGE_TYPES, ForumImage, imageParts, isForumImage, joinImages, splitImages } from '../utils/forumImages';
+import { ForumPhotos } from './PhotoGallery';
+import { forumGallery, FORUM_IMAGE_TYPES, ForumImage, imageParts, isForumImage, joinImages, splitImages } from '../utils/forumImages';
 import { getAssetUrl } from '../utils/assets';
 
 export const EMOJIS = [
@@ -95,34 +96,50 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   };
   const fileInput = useRef<HTMLInputElement>(null);
   // An upload that finishes later must see images attached or removed in the meantime.
-  const latestImages = useRef(images);
-  latestImages.current = images;
+  const latest = useRef({ images, value, commit });
+  latest.current = { images, value, commit };
+  const preview = activeTab === 'preview' && onUploadImage ? forumGallery(storedValue) : null;
   const removeImage = (index: number) => { commit(value, images.filter((_, i) => i !== index)); textareaRef.current?.focus(); };
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
 
-  const addImage = async (file: File) => {
-    const textarea = textareaRef.current;
-    if (!onUploadImage || uploading) return;
-    setUploading(true); setUploadError('');
+  const addImages = async (files: File[]) => {
+    if (!onUploadImage || uploading || !files.length) return;
+    const input = fileInput.current;
+    const form = input?.form;
+    const waitForImages = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    form?.addEventListener('submit', waitForImages);
+    setUploading(true);
+    setUploadError('');
     try {
-      const markdown = await onUploadImage(file);
-      // Read the text again: the person may have kept typing during the upload.
-      const text = textareaRef.current?.value ?? value;
-      const caret = textarea ? [textarea.selectionStart, textarea.selectionEnd] as const : null;
-      if (!commit(text, [...latestImages.current, markdown])) return;
-      setTimeout(() => { if (!textarea || !caret) return; textarea.focus(); textarea.setSelectionRange(caret[0], caret[1]); }, 0);
+      for (const file of files) {
+        if (input !== fileInput.current) return;
+        const markdown = await onUploadImage(file);
+        if (input !== fileInput.current) return;
+        const draft = latest.current;
+        const next = [...draft.images, markdown];
+        if (!draft.commit(textareaRef.current?.value ?? draft.value, next)) return;
+        draft.images = next;
+      }
+      if (input && (document.activeElement === document.body || document.activeElement === input)) {
+        textareaRef.current?.focus({ preventScroll: true });
+      }
     } catch (error) {
       setUploadError(error instanceof Error ? error.message : 'The image could not be uploaded.');
     } finally {
+      form?.removeEventListener('submit', waitForImages);
       setUploading(false);
     }
   };
   const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const file = onUploadImage ? Array.from(event.clipboardData.files).find(item => item.type.startsWith('image/')) : undefined;
-    if (!file) return;
+    if (!onUploadImage) return;
+    const files = Array.from(event.clipboardData.files).filter(item => item.type.startsWith('image/'));
+    if (!files.length) return;
     event.preventDefault();
-    void addImage(file);
+    void addImages(files);
   };
 
   const closeLink = () => { setLinkOpen(false); textareaRef.current?.focus(); };
@@ -266,7 +283,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               onClick={() => fileInput.current?.click()}
               disabled={disabled || uploading}
               className="p-1.5 hover:bg-gray-200/60 rounded text-gray-500 hover:text-gray-900 transition-colors"
-              title="Add image (PNG, JPEG, WEBP or GIF, up to 5 MB). You can also paste one."
+              title="Add images (PNG, JPEG, WEBP or GIF, up to 5 MB each). You can also paste images."
               aria-label="Add image"
             >
               {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImagePlus className="w-3.5 h-3.5" />}
@@ -274,9 +291,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             <input
               ref={fileInput}
               type="file"
+              multiple
               accept={FORUM_IMAGE_TYPES}
               className="hidden"
-              onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addImage(file); }}
+              onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ''; void addImages(files); }}
             />
           </>}
           {extraTools}
@@ -312,7 +330,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         </div>
       </div>
 
-      {(uploading || uploadError) && <p role="status" className={`px-3.5 py-1.5 text-[11px] font-semibold border-b border-gray-100 ${uploadError ? 'text-red-600 bg-red-50' : 'text-gray-500 bg-gray-50'}`}>{uploadError || 'Uploading image…'}</p>}
+      {(uploading || uploadError) && <p role="status" className={`px-3.5 py-1.5 text-[11px] font-semibold border-b border-gray-100 ${uploadError ? 'text-red-600 bg-red-50' : 'text-gray-500 bg-gray-50'}`}>{uploadError || 'Uploading images…'}</p>}
       {lengthError && <p role="alert" className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50">{lengthError}</p>}
 
       {/* Editor Body */}
@@ -358,7 +376,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           <div className="w-full h-full min-h-[140px] p-4 overflow-y-auto max-h-[400px] border-0 select-text">
             {storedValue.trim() ? (
               <div className="markdown markdown-body text-xs font-semibold text-gray-800">
-                <ReactMarkdown skipHtml components={{ ...(mentions ? { a: MentionAwareLink } : {}), ...(onUploadImage ? { img: ForumImage } : {}) }}>{storedValue}</ReactMarkdown>
+                <ReactMarkdown skipHtml components={{ ...(mentions ? { a: MentionAwareLink } : {}), ...(onUploadImage ? { img: ForumImage } : {}) }}>{preview?.text ?? storedValue}</ReactMarkdown>
+                {preview && <ForumPhotos photos={preview.photos}/>}
               </div>
             ) : (
               <p className="text-gray-400 text-xs italic">Nothing to preview. Start typing in the Write tab.</p>
@@ -366,12 +385,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           </div>
         )}
       </div>
-      {(images.length > 0 || uploading) && <ul className="markdown-editor-attachments flex flex-wrap gap-2 px-3.5 py-2.5 border-t border-gray-100 bg-gray-50" aria-label="Attached images">
+      {activeTab === 'write' && (images.length > 0 || uploading) && <ul className="markdown-editor-attachments flex overflow-x-auto gap-2 px-3.5 py-2.5 border-t border-gray-100 bg-gray-50" aria-label="Attached images">
         {images.map((markdown, index) => {
           const image = imageParts(markdown);
           const src = image && isForumImage(image.src) ? getAssetUrl(image.src) || image.src : '';
           const label = image?.alt || `Image ${index + 1}`;
-          return <li key={`${index}-${markdown}`} className="relative">
+          return <li key={`${index}-${markdown}`} className="relative shrink-0">
             {src ? <img src={src} alt={label} className="h-20 w-20 rounded-lg border border-gray-200 bg-white object-cover"/> : <span className="flex h-20 w-20 items-center justify-center rounded-lg border border-gray-200 bg-white p-1 text-center text-[10px] text-gray-500 break-all">{label}</span>}
             <button type="button" onClick={() => removeImage(index)} disabled={disabled} aria-label={`Remove image: ${label}`} title="Remove image"
               className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-gray-900 text-white shadow hover:bg-magenta">
