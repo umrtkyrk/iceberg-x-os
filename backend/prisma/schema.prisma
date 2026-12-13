@@ -156,6 +156,8 @@ model CubeProfile {
   /// Set by staff to publicly mark a Cube as close to Senior Cube. Cleared
   /// automatically when they are promoted.
   is_senior_candidate Boolean   @default(false)
+  /// The Cube (or staff) turned off their public Wrapped page at /x/:cubeNumber/wrapped.
+  wrapped_hidden      Boolean   @default(false)
   /// When the Cube first reached the Iceberger level (null for those who got
   /// there before this was recorded).
   iceberger_at        DateTime?
