@@ -12,7 +12,8 @@ const schemaFile = path.join(backend, 'prisma/schema.prisma');
 const migrations = path.join(backend, 'prisma/migrations');
 const defaults = '20261109180000_forum_default_categories';
 const likes = '20261111120000_forum_likes';
-// Reviewed portal migrations through scoring v2 are included in the current-schema empty baseline.
+// Wrapped only adds CubeProfile.wrapped_hidden with a default. Existing portals still require a separate upgrade.
+const emptyBaselineExtras = new Set(['20261207120000_cube_wrapped_hidden']);
 const baselineLast = '20261116160000_scoring_v2_engine';
 // Additive forum migrations newer than the baseline. A fresh install already gets their tables from
 // the current schema, so --init-empty records them as applied instead of running them.
@@ -78,7 +79,7 @@ async function main() {
     const objects = await objectsIn(db, target.schema);
     if (mode === '--init-empty') {
       if (objects.length) throw new Error('Refusing to initialize a non-empty schema. Use --plan / --apply for an existing migrated portal.');
-      if (names.some(name => name > baselineLast && name !== defaults && !additive.has(name))) throw new Error('A newer migration needs review before updating the local baseline procedure.');
+      if (names.some(name => name > baselineLast && name !== defaults && !emptyBaselineExtras.has(name) && !additive.has(name))) throw new Error('A newer migration needs review before updating the local baseline procedure.');
       temp = fs.mkdtempSync(path.join(os.tmpdir(), 'cube-forum-baseline-'));
       const sql = path.join(temp, 'baseline.sql');
       runPrisma(['migrate', 'diff', '--from-empty', '--to-schema-datamodel', schemaFile, '--script', '--output', sql]);
