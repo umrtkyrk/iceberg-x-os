@@ -97,7 +97,7 @@ export const Radar: React.FC = () => {
       </header>
 
       {/* Tabs */}
-      <div className="flex gap-2 rounded-2xl bg-white p-1.5 shadow-subtle ring-1 ring-gray-100 self-start">
+      <div className="flex max-w-full gap-2 overflow-x-auto rounded-2xl bg-white p-1.5 shadow-subtle ring-1 ring-gray-100 self-start">
         <TabButton active={tab === 'gems'} onClick={() => setTab('gems')} icon={Gem}>
           Hidden Gems
           {gems && <Count n={gems.gems.length} />}
@@ -250,7 +250,7 @@ const TabButton: React.FC<{
 }> = ({ active, onClick, icon: Icon, children }) => (
   <button
     onClick={onClick}
-    className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition ${
+    className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-xs font-extrabold transition sm:px-4 ${
       active ? 'bg-slate-900 text-white shadow-subtle' : 'text-slate-500 hover:text-slate-900'
     }`}
   >

@@ -357,13 +357,14 @@ export const Review: React.FC = () => {
               ].map((item) => (
                 <div key={item.label} className="flex flex-col gap-1 border border-gray-50 bg-gray-50/20 p-3 rounded-xl">
                   <span className="text-xs font-bold text-gray-600">{item.label}</span>
-                  <div className="flex items-center gap-1.5 mt-1.5">
+                  <div className="flex items-center gap-0.5 sm:gap-1.5 mt-1.5">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
                         key={star}
                         type="button"
                         onClick={() => item.set(star)}
-                        className="p-0.5"
+                        aria-label={`${item.label}: ${star} of 5`}
+                        className="p-1.5 sm:p-0.5"
                       >
                         <Star className={`w-5 h-5 ${star <= item.state ? 'fill-magenta text-magenta' : 'text-gray-200'}`} />
                       </button>

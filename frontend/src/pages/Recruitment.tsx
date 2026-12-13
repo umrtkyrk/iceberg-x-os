@@ -184,9 +184,9 @@ export const Recruitment: React.FC = () => {
               </div>
             ))}
           </div>
-          <section className="bg-white border border-gray-100 rounded-2xl p-6 shadow-subtle">
+          <section className="bg-white border border-gray-100 rounded-2xl p-4 sm:p-6 shadow-subtle">
             <h2 className="text-base font-extrabold text-slate-900 mb-5">Pipeline distribution</h2>
-            <div className="flex items-end gap-4 h-44 border-b border-gray-100">
+            <div className="flex items-end gap-1 sm:gap-4 h-44 border-b border-gray-100">
               {PIPELINE.map((s, i) => (
                 <div key={s} className="flex-1 flex flex-col items-center justify-end gap-2 h-full">
                   <span className="text-xs font-bold text-gray-600">{counts[i]}</span>
@@ -194,9 +194,9 @@ export const Recruitment: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="flex gap-4 mt-3">
+            <div className="flex gap-1 sm:gap-4 mt-3">
               {PIPELINE.map(s => (
-                <span key={s} className="flex-1 text-center text-[11px] text-gray-400 font-semibold">{STAGE_LABEL[s]}</span>
+                <span key={s} className="flex-1 min-w-0 text-center text-[9px] sm:text-[11px] leading-tight tracking-tight sm:tracking-normal text-gray-400 font-semibold">{STAGE_LABEL[s]}</span>
               ))}
             </div>
           </section>
